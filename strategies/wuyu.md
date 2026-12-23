@@ -1,7 +1,7 @@
 ---
 apiVersion: 1
 slug: md
-name: 空它MD
+name: wuyu
 version: 1
 enabled: false
 description: 针对妖币的开空条件测试
