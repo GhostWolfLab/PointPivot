@@ -90,22 +90,17 @@ def _safe_target(rel_path: str) -> str:
 
 @router.get("", response_model=list[StrategyDocOut])
 def list_docs(db: Session = Depends(get_db)):
-    """List every document, including ones the index does not know about yet."""
+    """List documents in the library (files on disk only).
+
+    Library docs do not need a Strategy row. Orphaned Strategy rows (their
+    markdown file disappeared) belong to the strategy list, not the library,
+    and are intentionally not shown here as "文件丢失" cards.
+    """
     base_dir = get_strategies_dir()
     report = scan_dir(base_dir)
     rows = {s.slug: s for s in db.query(Strategy).filter(Strategy.slug.isnot(None)).all()}
 
     out = [_doc_to_out(doc, rows.get(doc.slug)) for doc in report.docs]
-
-    # Index rows whose file vanished stay visible so the operator can clean up.
-    seen = {d.slug for d in report.docs}
-    for slug, row in rows.items():
-        if slug in seen or not row.orphan:
-            continue
-        from app.strategy_docs import doc_from_row
-        doc = doc_from_row(row)
-        if doc is not None:
-            out.append(_doc_to_out(doc, row))
 
     out.sort(key=lambda d: (not d.enabled, d.name))
     return out
@@ -319,7 +314,11 @@ def _build_doc_from_payload(slug: str, rel: str, data: StrategyDocSave) -> Strat
 
 @router.delete("/{slug}")
 def delete_doc(slug: str, db: Session = Depends(get_db)):
-    """Archive a document and stop its strategy."""
+    """Archive a library document and remove any trading strategy bound to it.
+
+    Deleting from 策略文档库 is the single cleanup action: no orphan row is
+    left behind in 模拟盘策略 / 策略管理 for the user to delete separately.
+    """
     base_dir = get_strategies_dir()
     row = _find_row(db, slug)
     rel = (row.doc_path if row and row.doc_path else f"{slug}.md")
@@ -335,14 +334,20 @@ def delete_doc(slug: str, db: Session = Depends(get_db)):
     except OSError as e:
         raise HTTPException(500, f"删除失败: {e}") from e
 
-    if row is not None:
-        row.enabled = False
-        row.orphan = True
-        from app.engine import update_strategy_job
-        update_strategy_job(row.id)
+    # Remove any strategy rows that were bound to this document (including
+    # legacy orphan duplications) so nothing remains in the strategy lists.
+    bound = db.query(Strategy).filter(
+        (Strategy.slug == slug) | (Strategy.doc_path == rel)
+    ).all()
+    bound_ids = [bound_row.id for bound_row in bound]
+    for bound_row in bound:
+        db.delete(bound_row)
+    if bound_ids:
         db.commit()
-
-    invalidate_cache(row.id if row else None)
+        from app.engine import update_strategy_job
+        for strategy_id in bound_ids:
+            update_strategy_job(strategy_id)
+    invalidate_cache()
     return {"message": "已删除并归档", "archived": archived or ""}
 
 

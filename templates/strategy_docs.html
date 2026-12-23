@@ -9,6 +9,7 @@
     <p class="text-muted small mb-0">
       每个策略就是一个 Markdown 文档（YAML 参数 + 提示词正文），存放在
       <code>strategies/</code> 目录，可直接用 Git 管理。
+      文档库只管理文档；同步或新建的文档不会自动加入交易策略，新建策略时可在表单里选择从文档库加载。
     </p>
   </div>
   <div class="d-flex gap-2 flex-wrap">
@@ -38,7 +39,7 @@
       {% endif %}
     </span>
     <span class="text-muted ms-auto" id="repoHint">
-      点击「检查 GitHub 更新」可扫描仓库中新增或修改过的策略文档
+      点击「检查 GitHub 更新」可扫描仓库中新增的策略文档；同名本地策略会自动跳过，不会覆盖
     </span>
   </div>
 </div>
@@ -73,5 +74,5 @@
 {% endblock %}
 
 {% block scripts %}
-<script src="/static/strategy_docs.js"></script>
+<script src="/static/strategy_docs.js?v=5"></script>
 {% endblock %}

@@ -667,12 +667,20 @@ class SyncResult:
     errors: list[dict] = field(default_factory=list)
 
 
-def sync_index(db, base_dir: str, *, default_account: str = "demo") -> SyncResult:
-    """Reconcile the ``strategies`` table with the documents on disk.
+def sync_index(db, base_dir: str, *, default_account: str = "demo",
+               create_missing: bool = False,
+               create_slugs: set[str] | None = None) -> SyncResult:
+    """Reconcile existing trading-strategy rows with the documents on disk.
 
-    * New document        -> insert a row (disabled by default).
-    * Changed document    -> refresh the mirrored columns.
-    * Missing document    -> mark ``orphan`` (never delete; history must survive).
+    The strategy document library (``strategies/*.md``) and the trading
+    strategies (``strategies`` table) are separate concepts:
+
+    * A document on disk is a library/template item; it does NOT automatically
+      become a trading strategy. New library documents are only indexed when
+      the operator explicitly creates a strategy (``create_slugs={slug}``, or
+      ``create_missing=True`` for explicit bulk indexing).
+    * Existing strategy rows whose document still exists are refreshed.
+    * Missing document -> mark ``orphan`` (never delete; history must survive).
     """
     from app.models import Strategy
 
@@ -684,8 +692,15 @@ def sync_index(db, base_dir: str, *, default_account: str = "demo") -> SyncResul
     seen_slugs: set[str] = set()
 
     for doc in report.docs:
-        seen_slugs.add(doc.slug)
         row = existing.get(doc.slug)
+        allow_create = bool(create_missing) or (
+            create_slugs is not None and doc.slug in create_slugs
+        )
+        if row is None and not allow_create:
+            # Library-only document: editable/deletable in 策略文档库, but not
+            # a trading strategy until the user creates one from it.
+            continue
+        seen_slugs.add(doc.slug)
         is_new = row is None
 
         try:

@@ -138,11 +138,18 @@ def _save_doc(doc: StrategyDoc, *, rel_path: str | None = None) -> StrategyDoc:
 
 
 def _doc_to_upsert(doc: StrategyDoc) -> None:
-    """Re-index the strategies directory after a document write."""
+    """Index a newly created trading strategy document.
+
+    This is the explicit "create a strategy" action, so it is the only path
+    allowed to create a trading Strategy row for a document. Library-only
+    document saves/syncs use sync_index() without create_missing.
+    """
     from app.models import SessionLocal
     db = SessionLocal()
     try:
-        result = sync_index(db, get_strategies_dir())
+        # Only this explicitly created strategy may get a new trading row;
+        # other library-only documents must stay out of the strategy list.
+        result = sync_index(db, get_strategies_dir(), create_slugs={doc.slug})
         if result.errors:
             logger.warning("Index sync reported errors: %s", result.errors)
     finally:

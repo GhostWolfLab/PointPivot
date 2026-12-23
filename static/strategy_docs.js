@@ -77,9 +77,9 @@
             <strong>${esc(doc.name)}</strong>
             ${doc.source === 'github' ? '<i class="bi bi-github ms-1" title="来自 GitHub"></i>' : ''}
           </div>
-          <span class="badge ${doc.enabled ? 'bg-success' : 'bg-secondary'}">
-            ${doc.enabled ? '已启用' : '已停用'}
-          </span>
+          ${doc.id
+            ? `<span class="badge ${doc.enabled ? 'bg-success' : 'bg-secondary'}">${doc.enabled ? '已启用' : '已停用'}</span>`
+            : '<span class="badge bg-info text-dark">文档模板</span>'}
         </div>
         <div class="card-body">
           <div class="mb-2 small text-muted">
@@ -114,7 +114,7 @@
             </div>
             <div class="col-4">
               <small class="text-muted d-block">账户</small>
-              <strong>${doc.account === 'live' ? '实盘' : '模拟'}</strong>
+              <strong>${doc.id ? (doc.account === 'live' ? '实盘' : '模拟') : '—'}</strong>
             </div>
           </div>
           ${doc.scan.enabled ? '<div class="alert alert-info py-1 px-2 small mt-3 mb-0"><i class="bi bi-radar"></i> 涨幅榜扫描 Top ' + doc.scan.top_n + '</div>' : ''}
@@ -573,7 +573,7 @@
   }
 
   async function deleteDoc(slug, name) {
-    if (!confirm(`确认删除文档 "${name}"？\n\n文件会被移动到 strategies/_archive/，可以手动恢复。`)) return;
+    if (!confirm(`确认删除文档 "${name}"？\n\n文件会被移动到 strategies/_archive/；如果已用该文档创建交易策略，对应策略也会一并删除。`)) return;
     try {
       await api('DELETE', `/strategy-docs/${encodeURIComponent(slug)}`);
       showToast('已删除并归档');
@@ -587,7 +587,7 @@
     setLoading(btn, true);
     try {
       const res = await api('POST', '/strategy-docs/rescan');
-      showToast(`扫描完成：新增 ${res.created.length}，更新 ${res.updated.length}，孤儿 ${res.orphaned.length}`);
+      showToast(`扫描完成：已刷新 ${res.updated.length} 个已创建策略，孤儿 ${res.orphaned.length}`);
       if (res.errors && res.errors.length) {
         showToast(`有 ${res.errors.length} 个文档校验失败，已在列表中标注`, 'warning');
       }
@@ -622,12 +622,12 @@
         return;
       }
 
-      const pending = (res.files || []).filter(f => f.state === 'new' || f.state === 'updated');
+      const pending = (res.files || []).filter(f => f.state === 'new');
       if (!pending.length) {
         body.innerHTML = `
           <div class="alert alert-success mb-0">
             <i class="bi bi-check2-circle"></i>
-            仓库中所有文档都与本地一致（共 ${(res.files || []).length} 个文档）。
+            仓库中没有可新增的文档（同名本地策略会自动跳过，不会覆盖）。
           </div>`;
         document.getElementById('applyBtn').disabled = true;
         return;
@@ -636,7 +636,7 @@
       pending.forEach(f => state.selected.add(f.path));
 
       const rows = (res.files || []).map(f => {
-        const selectable = f.state === 'new' || f.state === 'updated';
+        const selectable = f.state === 'new';
         return `<tr>
           <td>${selectable
             ? `<input class="form-check-input gh-select" type="checkbox" data-path="${esc(f.path)}" checked>`
@@ -651,7 +651,7 @@
       body.innerHTML = `
         <div class="mb-2 small text-muted">
           仓库 <strong>${esc(res.repo)}</strong> · 路径 <code>${esc(res.path)}</code> · 分支 <code>${esc(res.ref)}</code>
-          · 共 ${(res.files || []).length} 个文档，其中 <strong>${pending.length}</strong> 个可更新
+          · 共 <strong>${pending.length}</strong> 个可新增文档（同名本地文档已自动跳过）
         </div>
         <div class="table-responsive">
           <table class="table table-sm table-hover align-middle">
@@ -663,8 +663,8 @@
         </div>
         <div class="alert alert-info py-2 mb-0 small">
           <i class="bi bi-info-circle"></i>
+          只新增仓库中本地没有的文档；同名本地策略会自动跳过且不会显示，也不会被覆盖。
           拉取的文档会以「停用」状态存入本地，并归属模拟盘；确认参数无误后再手动启用。
-          本地已修改过的文档会标记为「有冲突」，需要你自行决定是否覆盖。
         </div>`;
 
       body.querySelectorAll('.gh-select').forEach(cb => {
@@ -687,7 +687,7 @@
   async function applyGithub(btn) {
     const paths = Array.from(state.selected);
     if (!paths.length) return;
-    if (!confirm(`确认拉取并覆盖 ${paths.length} 个文档？\n\n本地同名文档会先归档到 strategies/_archive/。`)) return;
+    if (!confirm(`确认拉取并新增 ${paths.length} 个策略文档？\n\n只会新增，不会覆盖本地同名策略；拉取后以停用状态存入模拟盘。`)) return;
 
     setLoading(btn, true);
     try {
@@ -695,16 +695,38 @@
         paths,
         ref: state.check ? state.check.ref : null,
       });
+      const applied = res.applied || [];
+      const skipped = res.skipped || [];
+      const errors = res.errors || [];
+
+      if (applied.length) showToast(`同步完成：新增 ${applied.length} 个文档`);
+      if (skipped.length) showToast(`${skipped.length} 个文档因本地已存在被跳过`, 'warning');
+
+      applied.concat(skipped).forEach(p => state.selected.delete(p));
+      document.getElementById('applyBtn').disabled = state.selected.size === 0;
+
+      if (errors.length) {
+        const body = document.getElementById('githubBody');
+        body.querySelectorAll('.gh-apply-errors').forEach(el => el.remove());
+        const box = document.createElement('div');
+        box.className = 'alert alert-danger gh-apply-errors py-2 small';
+        box.innerHTML = `<strong>${errors.length} 个文档同步失败：</strong><ul class="mb-0 mt-1">` +
+          errors.map(e => `<li>${esc(e)}</li>`).join('') + '</ul>';
+        body.prepend(box);
+        showToast('同步失败：' + errors[0], 'error');
+        if (applied.length) await loadDocs();
+        return;
+      }
+
       if (res.ok) {
-        showToast(`同步完成：更新 ${res.applied.length} 个文档`);
+        if (!applied.length && skipped.length) {
+          showToast('没有新增文档：本地已有同名策略，已跳过', 'warning');
+        }
+        closeGithubPanel();
+        await loadDocs();
       } else {
         showToast('同步失败: ' + (res.error || '未知错误'), 'error');
       }
-      if (res.errors && res.errors.length) {
-        showToast(`${res.errors.length} 个文档同步失败`, 'warning');
-      }
-      closeGithubPanel();
-      await loadDocs();
     } catch (e) {
       showToast('同步失败: ' + e.message, 'error');
     } finally {

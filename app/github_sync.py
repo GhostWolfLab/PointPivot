@@ -1,13 +1,17 @@
-"""Pull strategy documents from a GitHub repository.
+"""Pull new strategy documents from a GitHub repository.
 
 Only documents are fetched; no code is executed. The workflow is deliberately
 two-step so that nothing lands on disk unreviewed:
 
-1. ``check_remote`` compares the repo with the local ``strategies/`` folder and
-   reports one of ``new | updated | unchanged | local_only | conflict``.
-2. ``apply_selected`` downloads only the paths the operator confirmed, backing
-   up the previous file first.
+1. ``check_remote`` lists remote documents that do not exist locally yet.
+   Any remote file whose filename already exists in the local ``strategies/``
+   folder is skipped entirely (hidden from the sync panel and never offered
+   for overwrite), so locally customised strategies stay untouched.
+2. ``apply_selected`` downloads only the new paths the operator confirmed.
+   It refuses to overwrite an existing local file.
 
+Downloads try ``raw.githubusercontent.com`` first and fall back to the GitHub
+Contents API (base64 content on api.github.com) when raw is blocked.
 Pulled documents are forced to ``enabled = false`` and ``account = demo``: a
 strategy from the internet must never start trading on its own.
 """
@@ -16,14 +20,17 @@ from __future__ import annotations
 
 import logging
 import os
+import base64
+import binascii
 from dataclasses import dataclass
 from datetime import datetime, timezone
+from urllib.parse import quote
 
 import httpx
 
 from app.models import SessionLocal, SystemConfig
 from app.strategy_docs import (
-    DocError, archive_doc, compute_sha, invalidate_cache, parse_doc_text,
+    DocError, invalidate_cache, parse_doc_text,
     render_doc, sync_index, write_doc_atomic, SLUG_RE,
 )
 
@@ -34,10 +41,6 @@ RAW_BASE = "https://raw.githubusercontent.com"
 TIMEOUT = 20.0
 
 NEW = "new"
-UPDATED = "updated"
-UNCHANGED = "unchanged"
-LOCAL_ONLY = "local_only"
-CONFLICT = "conflict"
 
 
 class GithubError(Exception):
@@ -123,18 +126,43 @@ def list_remote(cfg: dict | None = None) -> list[RemoteFile]:
 
 
 def fetch_file_text(remote_path: str, ref: str | None = None) -> str:
-    """Download a single document from raw.githubusercontent.com."""
+    """Download one document: raw.githubusercontent.com first, GitHub API fallback.
+
+    Some networks reset connections to raw.githubusercontent.com even though
+    api.github.com works (the repo listing already proved that). In that case
+    read the same file through the Contents API, which returns base64 content.
+    """
     safe = _validate_remote_path(remote_path)
     cfg = _config()
     use_ref = (ref or cfg["ref"]).strip() or cfg["ref"]
-    url = f"{RAW_BASE}/{cfg['repo']}/{use_ref}/{safe}"
+    errors: list[str] = []
+
+    raw_url = f"{RAW_BASE}/{cfg['repo']}/{use_ref}/{safe}"
     try:
-        resp = _get(url)
+        resp = _get(raw_url)
+        if resp.status_code == 200:
+            return resp.text
+        errors.append(f"raw.githubusercontent.com HTTP {resp.status_code}")
     except httpx.HTTPError as e:
-        raise GithubError(f"下载 {safe} 失败: {e}") from e
-    if resp.status_code != 200:
-        raise GithubError(f"下载 {safe} 失败: HTTP {resp.status_code}")
-    return resp.text
+        errors.append(f"raw.githubusercontent.com 连接失败: {e}")
+
+    api_url = f"{GITHUB_API}/repos/{cfg['repo']}/contents/{quote(safe)}"
+    try:
+        resp = _get(api_url, params={"ref": use_ref})
+        if resp.status_code == 200:
+            data = resp.json()
+            if isinstance(data, dict) and data.get("encoding") == "base64" and data.get("content"):
+                raw = base64.b64decode(data["content"])
+                return raw.decode("utf-8")
+            errors.append("GitHub Contents API 未返回可解码的文件内容")
+        elif resp.status_code == 403:
+            errors.append("GitHub Contents API 拒绝访问（可能触发了未认证速率限制）")
+        else:
+            errors.append(f"GitHub Contents API HTTP {resp.status_code}")
+    except (httpx.HTTPError, ValueError, UnicodeDecodeError, binascii.Error) as e:
+        errors.append(f"GitHub Contents API 失败: {e}")
+
+    raise GithubError(f"下载 {safe} 失败（{'；'.join(errors)}）")
 
 
 def _validate_remote_path(path: str) -> str:
@@ -147,18 +175,8 @@ def _validate_remote_path(path: str) -> str:
     return raw
 
 
-def _edited_since_pull(row, local_doc) -> bool:
-    """True when the local file differs from what we last pulled."""
-    if row is None:
-        return False
-    doc_sha = getattr(row, "doc_sha", "") or ""
-    if not doc_sha:
-        return False
-    return local_doc.sha != doc_sha
-
-
 def check_remote() -> dict:
-    """Compare the repository with the local strategies directory."""
+    """List only NEW remote documents (same-name local files are skipped)."""
     from app.config import get_strategies_dir
     from app.strategy_docs import scan_dir
 
@@ -169,68 +187,35 @@ def check_remote() -> dict:
     local_report = scan_dir(base_dir)
     local_by_rel = {doc.rel_path: doc for doc in local_report.docs}
 
-    # Index rows give us the last applied remote sha (for conflict detection).
-    db = SessionLocal()
-    try:
-        from app.models import Strategy
-        rows = {s.slug: s for s in db.query(Strategy).filter(Strategy.slug.isnot(None)).all()}
-    finally:
-        db.close()
-
     files = []
-    remote_rels = set()
 
     for rf in remote_files:
         rel = rf.path
         if cfg["path"] and rel.startswith(f"{cfg['path']}/"):
             rel = rel[len(cfg["path"]) + 1:]
-        remote_rels.add(rel)
 
         local_doc = local_by_rel.get(rel)
+        target = os.path.join(base_dir, rel)
+
+        # Never offer a remote file whose name already exists locally, and
+        # never show it as a conflict. Locally adjusted strategies are owned
+        # by the user and GitHub sync is strictly additive (new files only).
+        if local_doc is not None or os.path.exists(target):
+            continue
+
         stem = os.path.splitext(os.path.basename(rel))[0]
-        row = rows.get(stem)
-
-        if local_doc is None:
-            # In the repo but not on disk: this is a new document to offer.
-            state = NEW
-        elif row is not None and row.remote_sha and row.remote_sha == rf.sha:
-            state = UNCHANGED
-        elif row is None or not row.remote_sha:
-            # A local file with the same name that was never pulled: the two
-            # documents are independent, so overwriting one is a conflict.
-            state = CONFLICT
-        elif _edited_since_pull(row, local_doc):
-            # Both sides moved: surface it as a conflict, do not auto-merge.
-            state = CONFLICT
-        else:
-            state = UPDATED
-
         files.append({
             "path": rf.path,
             "slug": stem,
-            "name": (local_doc.name if local_doc else stem),
-            "state": state,
-            "local_sha": local_doc.sha if local_doc else "",
+            "name": stem,
+            "state": NEW,
+            "local_sha": "",
             "remote_sha": rf.sha,
             "size": rf.size,
             "error": "",
         })
 
-    # Local documents the repository does not contain.
-    for rel, doc in local_by_rel.items():
-        if rel not in remote_rels:
-            files.append({
-                "path": f"{cfg['path']}/{rel}" if cfg["path"] else rel,
-                "slug": doc.slug,
-                "name": doc.name,
-                "state": LOCAL_ONLY,
-                "local_sha": doc.sha,
-                "remote_sha": "",
-                "size": 0,
-                "error": "",
-            })
-
-    files.sort(key=lambda f: (f["state"] != NEW, f["state"] != UPDATED, f["slug"]))
+    files.sort(key=lambda f: f["slug"])
 
     return {
         "ok": True,
@@ -277,6 +262,13 @@ def apply_selected(paths: list[str], ref: str | None = None) -> dict:
             errors.append(f"文件名不是合法 slug，已忽略: {rel}")
             continue
 
+        target = os.path.join(base_dir, rel)
+        if os.path.exists(target):
+            # Same-name local strategy: keep the user's copy untouched and
+            # report it as skipped instead of overwriting or erroring.
+            skipped.append(rel)
+            continue
+
         try:
             text = fetch_file_text(safe, ref)
         except GithubError as e:
@@ -284,16 +276,27 @@ def apply_selected(paths: list[str], ref: str | None = None) -> dict:
             continue
 
         # Validate before touching the filesystem.
-        target = os.path.join(base_dir, rel)
         try:
             doc = parse_doc_text(text, path=target, rel_path=rel)
         except DocError as e:
             errors.append(f"{rel}: 文档校验失败 - {e}")
             continue
 
+        # Strategy convention is <slug>.md. Contributors sometimes rename a
+        # file on GitHub without updating the slug inside its front matter
+        # (e.g. wuyu.md still declaring slug: md). Using the validated filename
+        # as the slug lets the file be added without colliding with the
+        # existing strategy that owns the old slug.
+        if doc.slug != stem:
+            logger.info("GitHub sync: normalize %s front-matter slug %r -> %r",
+                        rel, doc.slug, stem)
+            doc.slug = stem
+
         try:
             if os.path.exists(target):
-                archive_doc(target, base_dir)
+                # A file appeared while we were downloading: never overwrite it.
+                skipped.append(rel)
+                continue
             # A pulled strategy must never auto-trade.
             doc.enabled = False
             write_doc_atomic(target, render_doc(doc))
@@ -306,28 +309,6 @@ def apply_selected(paths: list[str], ref: str | None = None) -> dict:
         try:
             result = sync_index(db, base_dir, default_account="demo")
             errors.extend(f"{e.get('path')}: {e.get('error')}" for e in result.errors)
-            # Record the upstream sha so the next check reports "unchanged".
-            from app.models import Strategy
-            shas = {}
-            try:
-                shas = {rf.name: rf.sha for rf in list_remote(cfg)}
-            except GithubError:
-                pass
-            for rel in applied:
-                stem = os.path.splitext(os.path.basename(rel))[0]
-                row = db.query(Strategy).filter(Strategy.slug == stem).first()
-                if row is None:
-                    continue
-                row.source = "github"
-                remote_sha = shas.get(os.path.basename(rel), "")
-                if remote_sha:
-                    row.remote_sha = remote_sha
-                row.last_synced_at = datetime.utcnow()
-                # `sync_index(default_account="demo")` already binds brand-new
-                # rows to the demo account; an existing strategy keeps the
-                # account it was running on and is only stopped, never moved.
-                row.enabled = False
-            db.commit()
         finally:
             db.close()
         invalidate_cache()

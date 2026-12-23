@@ -214,7 +214,7 @@ class GithubFileState(BaseModel):
     path: str
     slug: str
     name: str = ""
-    state: str = "unchanged"   # new | updated | unchanged | local_only | conflict
+    state: str = "new"          # GitHub sync is additive: only new files are listed
     local_sha: str = ""
     remote_sha: str = ""
     size: int = 0
