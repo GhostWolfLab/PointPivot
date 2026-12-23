@@ -35,6 +35,8 @@ def send_open_notification(
     sl_price: float,
     reason: str = "",
     strategy_name: str = "",
+    account: str = "",
+    exchange: str = "",
 ) -> None:
     """Send open-position notification via Telegram bot. Silently skips if not configured."""
     cfg = _load_tg_config()
@@ -45,19 +47,27 @@ def send_open_notification(
 
     direction_icon = "📈" if side == "long" else "📉"
     direction_label = "做多 (Long)" if side == "long" else "做空 (Short)"
+    account_label = "模拟盘" if account == "demo" else ("实盘" if account == "live" else "")
+    venue_label = (exchange or "").upper()
+    scope = " · ".join(x for x in (venue_label, account_label) if x)
 
-    text = (
-        f"🔔 <b>开仓通知</b>\n"
-        f"━━━━━━━━━━━━━━━━\n"
-        f"<b>策略：</b>{strategy_name or '-'}\n"
-        f"<b>交易对：</b><code>{symbol}</code>\n"
-        f"<b>方向：</b>{direction_icon} {direction_label}\n"
-        f"<b>开仓价：</b><code>{open_price}</code>\n"
-        f"<b>止盈价：</b><code>{tp_price}</code>\n"
-        f"<b>止损价：</b><code>{sl_price}</code>\n"
-        f"━━━━━━━━━━━━━━━━\n"
-        f"<b>理由：</b>{reason or '-'}"
-    )
+    lines = [
+        "🔔 <b>开仓通知</b>",
+        "━━━━━━━━━━━━━━━━",
+        f"<b>策略：</b>{strategy_name or '-'}",
+    ]
+    if scope:
+        lines.append(f"<b>账户：</b>{scope}")
+    lines += [
+        f"<b>交易对：</b><code>{symbol}</code>",
+        f"<b>方向：</b>{direction_icon} {direction_label}",
+        f"<b>开仓价：</b><code>{open_price}</code>",
+        f"<b>止盈价：</b><code>{tp_price}</code>",
+        f"<b>止损价：</b><code>{sl_price}</code>",
+        "━━━━━━━━━━━━━━━━",
+        f"<b>理由：</b>{reason or '-'}",
+    ]
+    text = "\n".join(lines)
 
     url = _TELEGRAM_SEND_URL.format(token=token)
     proxy = cfg.get("proxy", "")

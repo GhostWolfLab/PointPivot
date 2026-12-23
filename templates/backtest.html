@@ -1,0 +1,260 @@
+{% extends "base.html" %}
+{% block title %}策略回测 - PointPivot{% endblock %}
+{% block page_title %}策略库 · 策略回测{% endblock %}
+
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+  <div>
+    <h4 class="mb-1"><i class="bi bi-graph-up-arrow"></i> 策略回测</h4>
+    <p class="text-muted small mb-0">
+      用历史K线回放策略文档的决策逻辑：信号在收盘产生、下一根开盘成交；结果仅用于研究参考。
+    </p>
+  </div>
+  <a href="/strategies" class="btn btn-outline-secondary btn-sm">
+    <i class="bi bi-gear"></i> 策略管理
+  </a>
+</div>
+
+<div class="row g-3">
+  <div class="col-xl-5">
+    <div class="card h-100">
+      <div class="card-header"><i class="bi bi-sliders"></i> 回测参数</div>
+      <div class="card-body">
+        {% if not strategies %}
+        <div class="alert alert-info mb-0">
+          还没有策略。请先在「策略管理」创建策略，或到「策略文档」扫描 `strategies/` 目录。
+        </div>
+        {% else %}
+        <form id="backtestForm" onsubmit="startBacktest(event)">
+          <div class="mb-2">
+            <label class="form-label small text-muted" for="btStrategy">策略</label>
+            <select id="btStrategy" class="form-select" onchange="onStrategyChange()">
+              {% for s in strategies %}
+              <option value="{{ s.id }}" {{ 'selected' if selected_strategy_id == s.id else '' }}>
+                {{ s.name }}（{{ '实盘' if s.account == 'live' else '模拟盘' }} · {{ s.timeframe or '15m' }}）
+              </option>
+              {% endfor %}
+            </select>
+            <div id="btStrategyHint" class="small text-muted mt-1"></div>
+          </div>
+
+          <div class="mb-2">
+            <label class="form-label small text-muted" for="btSymbol">交易对</label>
+            <input type="text" id="btSymbol" class="form-control" list="btSymbolList"
+                   placeholder="BTC-USDT-SWAP" required autocomplete="off">
+            <datalist id="btSymbolList"></datalist>
+          </div>
+
+          <div class="row g-2 mb-2">
+            <div class="col-6">
+              <label class="form-label small text-muted" for="btStart">开始日期</label>
+              <input type="date" id="btStart" class="form-control" value="{{ default_start }}" required>
+            </div>
+            <div class="col-6">
+              <label class="form-label small text-muted" for="btEnd">结束日期</label>
+              <input type="date" id="btEnd" class="form-control" value="{{ default_end }}" required>
+            </div>
+          </div>
+
+          <div class="row g-2 mb-2">
+            <div class="col-6">
+              <label class="form-label small text-muted" for="btEquity">初始资金 (USDT)</label>
+              <input type="number" id="btEquity" class="form-control" value="1000"
+                     min="1" step="any" required>
+            </div>
+            <div class="col-6">
+              <label class="form-label small text-muted" for="btMode">决策模式</label>
+              <select id="btMode" class="form-select">
+                <option value="auto">跟随策略设置</option>
+                <option value="rules">规则引擎（快）</option>
+                <option value="ai">AI 模型（慢、产生费用）</option>
+              </select>
+            </div>
+          </div>
+
+          <details class="mb-3">
+            <summary class="small text-muted">高级：手续费与滑点</summary>
+            <div class="row g-2 mt-1">
+              <div class="col-6">
+                <label class="form-label small text-muted" for="btFee">手续费率 (%)</label>
+                <input type="number" id="btFee" class="form-control" value="0.05"
+                       min="0" max="5" step="0.01">
+              </div>
+              <div class="col-6">
+                <label class="form-label small text-muted" for="btSlip">滑点 (%)</label>
+                <input type="number" id="btSlip" class="form-control" value="0.02"
+                       min="0" max="5" step="0.01">
+              </div>
+            </div>
+          </details>
+
+          <div class="alert alert-info py-2 small">
+            <i class="bi bi-info-circle"></i>
+            规则模式完全本地计算；AI 模式会逐根K线调用一次模型，最多 {{ max_ai_bars }} 根决策K线（否则请缩短区间或改用规则模式）。
+            日期按北京时间，开始日期前会自动拉取 {{ warmup_bars }} 根以上K线用于指标预热。
+          </div>
+
+          <button type="submit" class="btn btn-primary" id="btRunBtn">
+            <i class="bi bi-play-fill"></i> 开始回测
+          </button>
+          <div id="btStatus" class="small text-muted mt-2"></div>
+        </form>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+
+  <div class="col-xl-7">
+    <div class="card h-100">
+      <div class="card-header d-flex justify-content-between align-items-center">
+        <span><i class="bi bi-clock-history"></i> 最近回测</span>
+        <span class="small text-muted">最多 20 条</span>
+      </div>
+      <div class="card-body p-0">
+        {% if not runs %}
+        <div class="text-center text-muted py-5">
+          <i class="bi bi-inbox" style="font-size:2.4rem"></i>
+          <p class="mt-2 mb-0">还没有回测记录</p>
+        </div>
+        {% else %}
+        <div class="table-responsive">
+          <table class="table table-sm table-hover align-middle mb-0">
+            <thead class="table-dark">
+              <tr>
+                <th>时间</th>
+                <th>策略</th>
+                <th>交易对</th>
+                <th>区间</th>
+                <th>模式</th>
+                <th>状态</th>
+                <th class="text-end">收益率</th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for r in runs %}
+              <tr>
+                <td><small class="text-muted">{{ fmt_bj_time(r.created_at, '%m-%d %H:%M') }}</small></td>
+                <td><strong>{{ r.strategy_name }}</strong></td>
+                <td><small>{{ r.symbol }} · {{ r.timeframe }} · {{ (r.exchange or 'okx')|upper }}</small></td>
+                <td><small>{{ r.start_date }} ~ {{ r.end_date }}</small></td>
+                <td>
+                  <span class="badge bg-secondary">{{ 'AI' if r.mode == 'ai' else ('规则' if r.mode == 'rules' else '自动') }}</span>
+                </td>
+                <td>
+                  {% if r.status == 'done' %}
+                  <span class="badge bg-success">完成</span>
+                  {% elif r.status == 'failed' %}
+                  <span class="badge bg-danger" title="{{ r.error }}">失败</span>
+                  {% elif r.status == 'running' %}
+                  <span class="badge bg-info">运行中</span>
+                  {% else %}
+                  <span class="badge bg-secondary">等待中</span>
+                  {% endif %}
+                </td>
+                <td class="text-end {{ 'text-success' if (r.return_pct or 0) >= 0 else 'text-danger' }}">
+                  {% if r.return_pct is not none %}{{ '%+.2f'|format(r.return_pct) }}%{% else %}—{% endif %}
+                </td>
+                <td class="text-end">
+                  <a class="btn btn-outline-primary btn-sm" href="/backtest/{{ r.id }}">查看</a>
+                </td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+const STRATEGY_META = {{ strategy_meta_json|safe }};
+
+function onStrategyChange() {
+  const select = document.getElementById('btStrategy');
+  if (!select) return;
+  const id = Number(select.value);
+  const meta = (STRATEGY_META || []).find(function (x) { return x.id === id; });
+  const list = document.getElementById('btSymbolList');
+  const input = document.getElementById('btSymbol');
+  const symbols = (meta && meta.symbols) ? meta.symbols : [];
+  if (list) {
+    list.innerHTML = '';
+    symbols.forEach(function (sym) {
+      const opt = document.createElement('option');
+      opt.value = sym;
+      list.appendChild(opt);
+    });
+  }
+  if (input && symbols.length && (!input.value || symbols.indexOf(input.value) === -1)) {
+    input.value = symbols[0];
+  }
+  const hint = document.getElementById('btStrategyHint');
+  if (hint && meta) {
+    hint.textContent = '账户：' + (meta.account === 'live' ? '实盘' : '模拟盘') +
+      ' · 周期：' + meta.timeframe +
+      ' · 交易所：' + String(meta.exchange || 'okx').toUpperCase() +
+      ' · 默认决策：' + (meta.use_ai ? 'AI 模型' : '规则引擎');
+  }
+}
+
+async function startBacktest(event) {
+  event.preventDefault();
+  const btn = document.getElementById('btRunBtn');
+  const statusBox = document.getElementById('btStatus');
+  const payload = {
+    strategy_id: Number(document.getElementById('btStrategy').value),
+    symbol: document.getElementById('btSymbol').value.trim(),
+    start_date: document.getElementById('btStart').value,
+    end_date: document.getElementById('btEnd').value,
+    mode: document.getElementById('btMode').value,
+    initial_equity: Number(document.getElementById('btEquity').value || 1000),
+    fee_rate_pct: Number(document.getElementById('btFee').value || 0),
+    slippage_pct: Number(document.getElementById('btSlip').value || 0),
+  };
+  if (!payload.symbol) {
+    showToast('请填写交易对', 'error');
+    return;
+  }
+  setLoading(btn, true);
+  statusBox.textContent = '正在创建回测任务…';
+  try {
+    const data = await api('POST', '/backtest/run', payload);
+    statusBox.textContent = '回测 #' + data.id + ' 已开始，等待结果…';
+    pollRun(data.id, btn, statusBox);
+  } catch (e) {
+    showToast('回测启动失败: ' + e.message, 'error');
+    statusBox.innerHTML = '<span class="text-danger">' + escapeHtml(e.message) + '</span>';
+    setLoading(btn, false);
+  }
+}
+
+async function pollRun(id, btn, statusBox) {
+  try {
+    const data = await api('GET', '/backtest/runs/' + id);
+    if (data.status === 'done') {
+      window.location.href = '/backtest/' + id;
+      return;
+    }
+    if (data.status === 'failed') {
+      statusBox.innerHTML = '<span class="text-danger">回测失败：' +
+        escapeHtml(data.error || '未知错误') + '</span>';
+      showToast('回测失败: ' + (data.error || '未知错误'), 'error');
+      setLoading(btn, false);
+      return;
+    }
+    statusBox.textContent = '回测 #' + id + ' 进行中（' + data.status + '），请稍候…';
+    setTimeout(function () { pollRun(id, btn, statusBox); }, 1500);
+  } catch (e) {
+    statusBox.textContent = '查询回测状态失败，重试中…';
+    setTimeout(function () { pollRun(id, btn, statusBox); }, 2500);
+  }
+}
+
+document.addEventListener('DOMContentLoaded', onStrategyChange);
+</script>
+{% endblock %}

@@ -1,0 +1,355 @@
+{% extends "base.html" %}
+{% block title %}回测 #{{ run.id }} - PointPivot{% endblock %}
+{% block page_title %}策略库 · 回测结果{% endblock %}
+{% block head %}
+<script src="/static/chart-lite.js?v=3"></script>
+{% endblock %}
+
+{% block content %}
+{% set s = result.summary if result else None %}
+<div class="d-flex justify-content-between align-items-start mb-3 flex-wrap gap-2">
+  <div>
+    <h4 class="mb-1">
+      <i class="bi bi-graph-up-arrow"></i> 回测 #{{ run.id }}
+      {% if run.status == 'done' %}
+      <span class="badge bg-success ms-2">已完成</span>
+      {% elif run.status == 'failed' %}
+      <span class="badge bg-danger ms-2">失败</span>
+      {% elif run.status == 'running' %}
+      <span class="badge bg-info ms-2">运行中</span>
+      {% else %}
+      <span class="badge bg-secondary ms-2">等待中</span>
+      {% endif %}
+    </h4>
+    <p class="text-muted small mb-0">
+      {{ strategy.name if strategy else ('#' ~ run.strategy_id) }} · {{ (result.exchange if result else (run.exchange or 'okx'))|upper }} · {{ run.symbol }} · {{ run.timeframe }} ·
+      {{ (result.start_date if result else fmt_ms_date(run.start_ms)) }} ~ {{ (result.end_date if result else fmt_ms_date(run.end_ms - 1)) }} ·
+      模式：{% if result %}{{ 'AI 模型' if result.mode == 'ai' else '规则引擎' }}{% else %}{{ run.mode }}{% endif %} ·
+      创建 {{ fmt_bj_time(run.created_at) }}
+    </p>
+  </div>
+  <div class="d-flex gap-2">
+    <a href="/backtest" class="btn btn-outline-secondary btn-sm">
+      <i class="bi bi-arrow-left"></i> 返回回测
+    </a>
+    <a href="/strategies/{{ run.strategy_id }}/edit" class="btn btn-outline-secondary btn-sm">
+      <i class="bi bi-pencil"></i> 查看策略
+    </a>
+  </div>
+</div>
+
+{% if run.status == 'failed' %}
+<div class="alert alert-danger">
+  <strong>回测失败：</strong>{{ run.error }}
+</div>
+{% elif run.status in ['pending', 'running'] %}
+<div class="card">
+  <div class="card-body text-center py-5 text-muted">
+    <span class="spinner-border spinner-border-sm me-2"></span>
+    回测运行中，完成后页面会自动刷新…
+  </div>
+</div>
+{% elif result and s %}
+
+{% if result.warnings %}
+<div class="alert alert-warning py-2">
+  <strong>数据提示：</strong>
+  <ul class="mb-0 small">
+    {% for w in result.warnings %}<li>{{ w }}</li>{% endfor %}
+  </ul>
+</div>
+{% endif %}
+
+<div class="row g-3 mb-3">
+  <div class="col-6 col-lg-3">
+    <div class="card h-100">
+      <div class="card-body">
+        <small class="text-muted d-block">期末权益</small>
+        <h4 class="mb-1 {{ 'text-success' if s.net_pnl >= 0 else 'text-danger' }}">
+          {{ '%.2f'|format(s.final_equity) }}
+        </h4>
+        <small class="text-muted">初始 {{ '%.2f'|format(s.initial_equity) }} USDT</small>
+      </div>
+    </div>
+  </div>
+  <div class="col-6 col-lg-3">
+    <div class="card h-100">
+      <div class="card-body">
+        <small class="text-muted d-block">总收益率</small>
+        <h4 class="mb-1 {{ 'text-success' if s.total_return_pct >= 0 else 'text-danger' }}">
+          {{ '%+.2f'|format(s.total_return_pct) }}%
+        </h4>
+        <small class="text-muted">净盈亏 {{ '%+.2f'|format(s.net_pnl) }} USDT</small>
+      </div>
+    </div>
+  </div>
+  <div class="col-6 col-lg-3">
+    <div class="card h-100">
+      <div class="card-body">
+        <small class="text-muted d-block">胜率</small>
+        <h4 class="mb-1">{{ '%.1f'|format(s.win_rate) }}%</h4>
+        <small class="text-muted">{{ s.win_count }} 胜 / {{ s.loss_count }} 负</small>
+      </div>
+    </div>
+  </div>
+  <div class="col-6 col-lg-3">
+    <div class="card h-100">
+      <div class="card-body">
+        <small class="text-muted d-block">盈亏比</small>
+        <h4 class="mb-1">{{ '%.2f'|format(s.payoff_ratio) if s.payoff_ratio is not none else '—' }}</h4>
+        <small class="text-muted">均盈 {{ '%.2f'|format(s.avg_win) }} · 均亏 {{ '%.2f'|format(s.avg_loss) }}</small>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="row g-3 mb-3">
+  <div class="col-6 col-lg-3">
+    <div class="card h-100">
+      <div class="card-body">
+        <small class="text-muted d-block">最大回撤</small>
+        <h4 class="mb-1">{{ '%.2f'|format(s.max_drawdown_pct) }}%</h4>
+        <small class="text-muted">USDT {{ '%.2f'|format(s.max_drawdown_abs) }} · 最长连亏 {{ s.max_loss_streak }} 笔</small>
+      </div>
+    </div>
+  </div>
+  <div class="col-6 col-lg-3">
+    <div class="card h-100">
+      <div class="card-body">
+        <small class="text-muted d-block">夏普比率</small>
+        <h4 class="mb-1">{{ '%.2f'|format(s.sharpe) if s.sharpe is not none else '—' }}</h4>
+        <small class="text-muted">按日权益收益年化</small>
+      </div>
+    </div>
+  </div>
+  <div class="col-6 col-lg-3">
+    <div class="card h-100">
+      <div class="card-body">
+        <small class="text-muted d-block">手续费</small>
+        <h4 class="mb-1">{{ '%.2f'|format(s.fees) }}</h4>
+        <small class="text-muted">已实现盈亏 {{ '%+.2f'|format(s.realized_pnl) }}</small>
+      </div>
+    </div>
+  </div>
+  <div class="col-6 col-lg-3">
+    <div class="card h-100">
+      <div class="card-body">
+        <small class="text-muted d-block">同期买入持有</small>
+        <h4 class="mb-1 {{ 'text-success' if s.buy_hold_return_pct >= 0 else 'text-danger' }}">
+          {{ '%+.2f'|format(s.buy_hold_return_pct) }}%
+        </h4>
+        <small class="text-muted">{{ s.trade_count }} 开仓 / {{ s.closed_count }} 平仓</small>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="card mb-3">
+  <div class="card-header d-flex justify-content-between align-items-center">
+    <span><i class="bi bi-graph-up"></i> 回测权益曲线</span>
+    <span class="small text-muted">
+      共 {{ result.bars }} 根K线，{{ result.decision_bars }} 根参与决策（前 {{ result.warmup_bars }} 根预热）
+    </span>
+  </div>
+  <div class="card-body">
+    {% if not result.equity_curve %}
+    <div class="text-center text-muted py-4">暂无权益曲线数据</div>
+    {% else %}
+    <canvas id="backtestChart" height="110"></canvas>
+    {% endif %}
+  </div>
+</div>
+
+{% set assumption_labels = {
+  'execution': '成交时点', 'fee_rate': '手续费率', 'slippage_pct': '滑点(%)',
+  'position_sizing': '仓位计算', 'tp_sl': '止盈止损', 'daily_loss': '日亏损限制',
+  'liquidation': '未模拟项', 'warmup': '预热',
+} %}
+<div class="card mb-3">
+  <div class="card-header"><i class="bi bi-clipboard-check"></i> 回测假设与计算方式</div>
+  <div class="card-body">
+    <div class="small text-muted mb-2">
+      手续费率 {{ '%.3f'|format((result.assumptions.fee_rate or 0) * 100) }}% · 滑点 {{ '%.2f'|format(result.assumptions.slippage_pct or 0) }}% ·
+      每笔名义 {{ '%.2f'|format(s.position_usdt) }} USDT · 杠杆 {{ s.leverage }}x
+    </div>
+    <ul class="mb-0 small">
+      {% for k, v in result.assumptions.items() %}
+      {% if k not in ['fee_rate', 'slippage_pct'] %}
+      <li><strong>{{ assumption_labels.get(k, k) }}</strong>：{{ v }}</li>
+      {% endif %}
+      {% endfor %}
+    </ul>
+  </div>
+</div>
+
+<div class="card mb-3">
+  <div class="card-header d-flex justify-content-between align-items-center">
+    <span><i class="bi bi-receipt"></i> 成交明细</span>
+    <span class="small text-muted">
+      共 {{ result.trades|length }} 条{% if result.trades_truncated %}（已截断）{% endif %}
+    </span>
+  </div>
+  <div class="card-body p-0">
+    {% if not result.trades %}
+    <div class="text-center text-muted py-4">回测期间没有产生成交</div>
+    {% else %}
+    <div class="table-responsive" style="max-height: 520px; overflow-y: auto;">
+      <table class="table table-sm table-hover align-middle mb-0">
+        <thead class="table-dark">
+          <tr>
+            <th>时间</th>
+            <th>方向</th>
+            <th>操作</th>
+            <th class="text-end">价格</th>
+            <th class="text-end">数量</th>
+            <th class="text-end">名义金额</th>
+            <th class="text-end">盈亏</th>
+            <th class="text-end">手续费</th>
+            <th>原因</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for t in result.trades %}
+          <tr>
+            <td><small class="text-muted">{{ t.time_label }}</small></td>
+            <td>
+              <span class="badge {{ 'bg-success' if t.side == 'long' else 'bg-danger' }}">
+                {{ '多' if t.side == 'long' else '空' }}
+              </span>
+            </td>
+            <td>
+              <span class="badge {{ 'bg-primary' if t.action == 'open' else 'bg-warning text-dark' }}">
+                {{ '开仓' if t.action == 'open' else '平仓' }}
+              </span>
+            </td>
+            <td class="text-end"><small>{{ fmt_price(t.price) }}</small></td>
+            <td class="text-end"><small>{{ '%g'|format(t.quantity) }}</small></td>
+            <td class="text-end"><small>{{ '%.2f'|format(t.notional) }}</small></td>
+            <td class="text-end {{ 'text-success' if (t.pnl or 0) >= 0 else 'text-danger' }}">
+              {% if t.pnl is not none %}<small>{{ '%+.2f'|format(t.pnl) }}</small>{% else %}<small class="text-muted">—</small>{% endif %}
+            </td>
+            <td class="text-end"><small>{{ '%.4f'|format(t.fee) }}</small></td>
+            <td><small class="text-muted">{{ t.reason }}</small></td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% endif %}
+  </div>
+</div>
+
+<div class="row g-3">
+  <div class="col-xl-4">
+    <div class="card h-100">
+      <div class="card-header"><i class="bi bi-diagram-3"></i> 决策分布</div>
+      <div class="card-body">
+        <div class="d-flex flex-wrap gap-2 mb-2">
+          {% for action, count in result.decisions.items() %}
+          <span class="badge bg-secondary">{{ action }}: {{ count }}</span>
+          {% endfor %}
+        </div>
+        {% if result.ai %}
+        <div class="small text-muted">
+          AI 调用 {{ result.ai.attempts }} 次，成功 {{ result.ai.successes }} 次，失败 {{ result.ai.failures }} 次。
+        </div>
+        {% else %}
+        <div class="small text-muted">规则引擎本地计算，未调用 AI 模型。</div>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+  <div class="col-xl-8">
+    <div class="card h-100">
+      <div class="card-header"><i class="bi bi-funnel"></i> 未成交 / 被拒绝的信号</div>
+      <div class="card-body p-0">
+        {% if not result.rejections %}
+        <div class="text-center text-muted py-4">没有被拒绝的开仓信号</div>
+        {% else %}
+        <div class="table-responsive" style="max-height: 320px; overflow-y: auto;">
+          <table class="table table-sm mb-0">
+            <thead class="table-dark">
+              <tr><th>时间</th><th>动作</th><th>原因</th></tr>
+            </thead>
+            <tbody>
+              {% for r in result.rejections %}
+              <tr>
+                <td><small>{{ r.time_label }}</small></td>
+                <td><span class="badge bg-secondary">{{ r.action }}</span></td>
+                <td><small>{{ r.reason }}</small></td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+</div>
+
+{% else %}
+<div class="alert alert-secondary">暂无回测结果数据</div>
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+<script>
+{% if run.status in ['pending', 'running'] %}
+(function poll() {
+  setTimeout(async function check() {
+    try {
+      const data = await api('GET', '/backtest/runs/{{ run.id }}');
+      if (data.status === 'done' || data.status === 'failed') {
+        location.reload();
+        return;
+      }
+    } catch (e) { /* keep polling */ }
+    poll();
+  }, 1500);
+})();
+{% endif %}
+
+{% if result and result.equity_curve %}
+(function () {
+  const chartData = {{ chart_json|safe }};
+  const css = getComputedStyle(document.documentElement);
+  const chartLine = (css.getPropertyValue('--chart-line') || '#00ff88').trim();
+  const chartLine2 = (css.getPropertyValue('--chart-line-2') || '#00a35f').trim();
+  const chartGrid = (css.getPropertyValue('--chart-grid') || '#1a2a21').trim();
+  const textColor = (css.getPropertyValue('--text-1') || '#a9c9b7').trim();
+
+  function hexToRgba(hex, alpha) {
+    const v = hex.replace('#', '').trim();
+    if (v.length !== 6) return `rgba(0, 255, 136, ${alpha})`;
+    const r = parseInt(v.slice(0, 2), 16);
+    const g = parseInt(v.slice(2, 4), 16);
+    const b = parseInt(v.slice(4, 6), 16);
+    return `rgba(${r},${g},${b},${alpha})`;
+  }
+
+  new Chart(document.getElementById('backtestChart'), {
+    type: 'line',
+    data: {
+      labels: chartData.labels,
+      datasets: [{
+        label: chartData.label,
+        data: chartData.values,
+        borderColor: chartLine,
+        backgroundColor: hexToRgba(chartLine2, 0.12),
+        fill: true, tension: 0.3, pointRadius: 0,
+      }],
+    },
+    options: {
+      responsive: true,
+      plugins: { legend: { labels: { color: textColor } } },
+      scales: {
+        x: { ticks: { maxTicksLimit: 10, color: textColor }, grid: { color: chartGrid } },
+        y: { ticks: { color: textColor }, grid: { color: chartGrid } },
+      },
+    },
+  });
+})();
+{% endif %}
+</script>
+{% endblock %}

@@ -1,11 +1,25 @@
 {% extends "base.html" %}
-{% block title %}运行日志 - OKX AI{% endblock %}
+{% block title %}{{ '模拟盘日志' if is_demo else '运行日志' }} - PointPivot{% endblock %}
+{% block page_title %}{{ '模拟盘 · 运行日志' if is_demo else '实盘 · 运行日志' }}{% endblock %}
+{% block head %}
+<script src="/static/kline-lite.js?v=3"></script>
+{% endblock %}
 
 {% block content %}
-<div class="d-flex justify-content-between align-items-center mb-3">
-  <h4><i class="bi bi-journal-text"></i> 策略运行日志</h4>
-  <form class="d-flex gap-2" method="get" action="/logs">
-    <select name="strategy_id" class="form-select form-select-sm" style="width:200px" onchange="this.form.submit()">
+{% set base_url = '/demo/logs' if is_demo else '/logs' %}
+{% set filter_qs = '&strategy_id=' ~ filter_strategy_id if filter_strategy_id else '' %}
+<div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+  <div>
+    <h4 class="mb-1">
+      <i class="bi bi-journal-text"></i> {{ '模拟盘运行日志' if is_demo else '策略运行日志' }}
+      <span class="badge {{ 'badge-demo' if is_demo else 'badge-live' }} ms-2">
+        {{ '模拟盘' if is_demo else '实盘' }}
+      </span>
+    </h4>
+    <p class="text-muted small mb-0">共 {{ total }} 条记录 · 点击「回放」可查看决策时刻的 K 线与指标</p>
+  </div>
+  <form class="d-flex gap-2" method="get" action="{{ base_url }}">
+    <select name="strategy_id" class="form-select form-select-sm" style="width:220px" onchange="this.form.submit()">
       <option value="">全部策略</option>
       {% for s in strategies %}
       <option value="{{ s.id }}" {{ 'selected' if filter_strategy_id == s.id else '' }}>{{ s.name }}</option>
@@ -15,9 +29,11 @@
 </div>
 
 {% if not logs %}
-<div class="text-center py-5 text-muted">
-  <i class="bi bi-inbox" style="font-size:3rem"></i>
-  <p class="mt-2">暂无日志记录</p>
+<div class="card">
+  <div class="card-body text-center py-5 text-muted">
+    <i class="bi bi-inbox" style="font-size:3rem"></i>
+    <p class="mt-3 mb-0">暂无日志记录</p>
+  </div>
 </div>
 {% else %}
 <div class="table-responsive">
@@ -31,7 +47,7 @@
         <th>置信度</th>
         <th>下单</th>
         <th>错误</th>
-        <th>详情</th>
+        <th>回放</th>
       </tr>
     </thead>
     <tbody>
@@ -59,7 +75,7 @@
         </td>
         <td>
           <button class="btn btn-outline-info btn-sm" data-bs-toggle="modal" data-bs-target="#logModal{{ log.id }}">
-            <i class="bi bi-eye"></i>
+            <i class="bi bi-play-circle"></i> 回放
           </button>
         </td>
       </tr>
@@ -72,48 +88,207 @@
 <nav>
   <ul class="pagination pagination-sm justify-content-center">
     <li class="page-item {{ 'disabled' if page <= 1 else '' }}">
-      <a class="page-link" href="?page={{ page - 1 }}{{ '&strategy_id=' ~ filter_strategy_id if filter_strategy_id else '' }}">上一页</a>
+      <a class="page-link" href="{{ base_url }}?page={{ page - 1 }}{{ filter_qs }}">上一页</a>
     </li>
     <li class="page-item disabled"><span class="page-link">{{ page }} / {{ total_pages }}</span></li>
     <li class="page-item {{ 'disabled' if page >= total_pages else '' }}">
-      <a class="page-link" href="?page={{ page + 1 }}{{ '&strategy_id=' ~ filter_strategy_id if filter_strategy_id else '' }}">下一页</a>
+      <a class="page-link" href="{{ base_url }}?page={{ page + 1 }}{{ filter_qs }}">下一页</a>
     </li>
   </ul>
 </nav>
 
-<!-- Detail Modals -->
+<!-- Replay modals (content is loaded on demand) -->
 {% for log in logs %}
-<div class="modal fade" id="logModal{{ log.id }}" tabindex="-1">
-  <div class="modal-dialog modal-lg">
+<div class="modal fade log-modal" id="logModal{{ log.id }}" tabindex="-1"
+     data-log-id="{{ log.id }}" aria-hidden="true">
+  <div class="modal-dialog modal-xl modal-dialog-scrollable">
     <div class="modal-content">
       <div class="modal-header">
-        <h5 class="modal-title">日志详情 #{{ log.id }}</h5>
+        <h5 class="modal-title"><i class="bi bi-play-circle"></i> 决策回放 #{{ log.id }}</h5>
         <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
       </div>
-      <div class="modal-body">
-        <h6>决策结果</h6>
-        <div class="mb-3">
-          <span class="{{ action_badge_class(log.parsed_action) }} me-2">{{ action_label(log.parsed_action) }}</span>
-          <span>置信度: {{ log.parsed_confidence }}%</span>
+      <div class="modal-body" id="logBody{{ log.id }}">
+        <div class="text-center text-muted py-5">
+          <span class="spinner-border spinner-border-sm me-2"></span>加载中…
         </div>
-        {% if log.parsed_reasoning %}
-        <div class="alert alert-info"><strong>理由:</strong> {{ log.parsed_reasoning }}</div>
-        {% endif %}
-        {% if log.error_message %}
-        <div class="alert alert-danger"><strong>错误:</strong> {{ log.error_message }}</div>
-        {% endif %}
-        {% if log.prompt_sent %}
-        <h6>发送的 Prompt</h6>
-        <pre class="log-pre">{{ log.prompt_sent }}</pre>
-        <h6>AI 原始响应</h6>
-        <pre class="log-pre">{{ log.ai_raw_response }}</pre>
-        {% else %}
-        <div class="alert alert-secondary py-2 mb-0"><i class="bi bi-lightning-charge-fill text-warning me-1"></i>纯规则模式 — 本地计算，未调用 AI</div>
-        {% endif %}
       </div>
     </div>
   </div>
 </div>
 {% endfor %}
 {% endif %}
+{% endblock %}
+
+{% block scripts %}
+<script>
+const LOG_DETAIL_CACHE = {};
+
+function fmtBj(iso) {
+  if (!iso) return '-';
+  const d = new Date(iso);
+  if (isNaN(d.getTime())) return iso;
+  return d.toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai', hour12: false });
+}
+
+function fmtLogNum(v) {
+  if (v === null || v === undefined || !isFinite(Number(v))) return '-';
+  const n = Number(v);
+  if (Math.abs(n) >= 1000) return n.toFixed(2);
+  if (Math.abs(n) >= 1) return n.toFixed(4);
+  return n.toFixed(6);
+}
+
+document.addEventListener('shown.bs.modal', function (event) {
+  const modal = event.target;
+  if (!modal || !modal.classList || !modal.classList.contains('log-modal')) return;
+  const id = modal.dataset.logId;
+  if (id) loadLogDetail(Number(id));
+});
+
+async function loadLogDetail(id) {
+  const body = document.getElementById('logBody' + id);
+  if (!body) return;
+  if (LOG_DETAIL_CACHE[id]) {
+    renderLogDetail(body, LOG_DETAIL_CACHE[id]);
+    return;
+  }
+  body.innerHTML = '<div class="text-center text-muted py-5">' +
+    '<span class="spinner-border spinner-border-sm me-2"></span>加载决策回放…</div>';
+  try {
+    const data = await api('GET', '/logs/' + id);
+    LOG_DETAIL_CACHE[id] = data;
+    renderLogDetail(body, data);
+  } catch (e) {
+    body.innerHTML = '<div class="alert alert-danger mb-0">加载失败：' + escapeHtml(e.message) + '</div>';
+  }
+}
+
+function renderIndicators(ind) {
+  const defs = [
+    ['RSI', ind.rsi],
+    ['MACD', ind.macd],
+    ['MACD 信号', ind.macd_signal],
+    ['MACD 柱', ind.macd_histogram],
+    ['MACD 交叉', ind.macd_cross],
+    ['布林上轨', ind.bb_upper],
+    ['布林中轨', ind.bb_middle],
+    ['布林下轨', ind.bb_lower],
+    ['布林位置', ind.bb_position != null ? ind.bb_position + '%' : null],
+    ['布林带宽', ind.bb_width_pct != null ? ind.bb_width_pct + '%' : null],
+    ['量比', ind.volume_ratio],
+    ['量能趋势', ind.volume_trend],
+    ['成交量变化', ind.volume_change != null ? ind.volume_change + '%' : null],
+    ['20 周期趋势', ind.trend_20],
+    ['20 周期涨跌', ind.change_20_pct != null ? ind.change_20_pct + '%' : null],
+    ['上影/实体', ind.upper_shadow_body_ratio],
+  ].filter(function (d) { return d[1] !== undefined && d[1] !== null && d[1] !== ''; });
+  if (!defs.length) return '';
+  let html = '<h6>决策时技术指标</h6><div class="row g-2 mb-3">';
+  defs.forEach(function (d) {
+    html += '<div class="col-6 col-md-3 col-xl-2"><div class="replay-ind">' +
+      '<div class="small text-muted">' + escapeHtml(d[0]) + '</div>' +
+      '<strong>' + escapeHtml(String(d[1])) + '</strong></div></div>';
+  });
+  html += '</div>';
+  return html;
+}
+
+function renderLogDetail(body, data) {
+  const snap = (data.market_snapshot && Array.isArray(data.market_snapshot.candles))
+    ? data.market_snapshot : null;
+  const ai = data.ai_result || {};
+  const action = data.parsed_action || '';
+  const conf = data.parsed_confidence || 0;
+  let html = '';
+
+  html += '<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">';
+  html += '<div><span class="' + actionBadgeClass(action) + ' me-2">' +
+    escapeHtml(actionLabel(action)) + '</span>';
+  html += '<span class="text-muted small">置信度 ' + conf + '% · <code>' +
+    escapeHtml(data.symbol) + '</code> · ' + escapeHtml(data.strategy_name) + '</span></div>';
+  html += '<span class="text-muted small">' + escapeHtml(fmtBj(data.created_at)) +
+    ' · ' + (data.account === 'demo' ? '模拟盘' : '实盘') +
+    ((data.exchange && data.exchange !== 'okx')
+      ? ' · ' + escapeHtml(String(data.exchange).toUpperCase()) : '') + '</span>';
+  html += '</div>';
+
+  if (data.error_message) {
+    html += '<div class="alert alert-danger py-2"><strong>执行结果：</strong>' +
+      escapeHtml(data.error_message) + '</div>';
+  } else if (data.order_placed) {
+    html += '<div class="alert alert-success py-2"><i class="bi bi-check-circle"></i> 已下单' +
+      (data.order_id ? ' · 订单 <code>' + escapeHtml(String(data.order_id).slice(0, 24)) + '</code>' : '') +
+      '</div>';
+  }
+  if (data.parsed_reasoning) {
+    html += '<div class="alert alert-info"><strong>AI 理由：</strong>' +
+      escapeHtml(data.parsed_reasoning) + '</div>';
+  }
+  if (ai.tp_price != null || ai.sl_price != null) {
+    html += '<div class="mb-3 small">';
+    if (ai.tp_price != null) {
+      html += '<span class="badge bg-success me-2">止盈 ' + escapeHtml(String(ai.tp_price)) + '</span>';
+    }
+    if (ai.sl_price != null) {
+      html += '<span class="badge bg-danger">止损 ' + escapeHtml(String(ai.sl_price)) + '</span>';
+    }
+    html += '</div>';
+  }
+
+  if (snap) {
+    const aiText = snap.use_ai
+      ? ((snap.ai && (snap.ai.provider + ' / ' + snap.ai.model)) || 'AI')
+      : '规则引擎';
+    html += '<div class="card mb-3">';
+    html += '<div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">';
+    html += '<span><i class="bi bi-graph-up-arrow"></i> 决策时刻行情 K 线</span>';
+    html += '<span class="small text-muted">' + escapeHtml(snap.timeframe || '') + ' · ' +
+      snap.candles.length + ' 根 · 价格 ' + escapeHtml(fmtLogNum(snap.current_price)) +
+      ' · ' + escapeHtml(aiText) + '</span></div>';
+    html += '<div class="card-body p-2"><canvas id="kline' + data.id + '" height="340"></canvas>';
+    if (snap.position_info) {
+      html += '<div class="small text-muted mt-2 px-1">决策时持仓：' +
+        escapeHtml(snap.position_info) + '</div>';
+    }
+    html += '</div></div>';
+    html += renderIndicators(snap.indicators || {});
+  } else {
+    html += '<div class="alert alert-secondary py-2"><i class="bi bi-info-circle"></i> ' +
+      '该日志生成于「行情快照」功能上线之前，无法回放 K 线；下面仍可查看当时的 Prompt 与 AI 响应。</div>';
+  }
+
+  if (data.prompt_sent) {
+    html += '<h6>发送的 Prompt</h6><pre class="log-pre">' + escapeHtml(data.prompt_sent) + '</pre>';
+    html += '<h6>AI 原始响应</h6><pre class="log-pre">' + escapeHtml(data.ai_raw_response) + '</pre>';
+  } else {
+    html += '<div class="alert alert-secondary py-2 mb-0">' +
+      '<i class="bi bi-lightning-charge-fill text-warning me-1"></i>纯规则模式 — 本地计算，未调用 AI</div>';
+  }
+
+  body.innerHTML = html;
+
+  if (snap) {
+    const canvas = document.getElementById('kline' + data.id);
+    if (canvas && window.KlineLite) {
+      const markerColor = action === 'long' ? '#00e07a'
+        : action === 'short' ? '#ff5c5c'
+        : (action.indexOf('close') === 0 ? '#ffc857' : '#8aa99a');
+      const markers = [{
+        index: snap.candles.length - 1,
+        label: actionLabel(action) + (conf ? ' ' + conf + '%' : ''),
+        color: markerColor,
+        position: (action === 'long' || action === 'close_short') ? 'below' : 'above',
+      }];
+      const lines = [];
+      if (ai.tp_price != null && isFinite(Number(ai.tp_price))) {
+        lines.push({ price: Number(ai.tp_price), label: 'TP', color: '#00e07a' });
+      }
+      if (ai.sl_price != null && isFinite(Number(ai.sl_price))) {
+        lines.push({ price: Number(ai.sl_price), label: 'SL', color: '#ff5c5c' });
+      }
+      new KlineLite(canvas, { candles: snap.candles, markers: markers, lines: lines });
+    }
+  }
+}
+</script>
 {% endblock %}

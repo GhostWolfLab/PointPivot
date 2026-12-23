@@ -3,16 +3,17 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>登录 - OKX AI</title>
-  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
-  <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
+  <title>登录 - 合约AI量化系统</title>
+  <link rel="icon" href="/static/favicon.ico" sizes="any">
+  <link href="/static/vendor/bootstrap/bootstrap.min.css" rel="stylesheet">
+  <link href="/static/vendor/bootstrap/bootstrap-icons.min.css" rel="stylesheet">
   <style>
     body {
       min-height: 100vh;
       background:
-        radial-gradient(circle at top left, rgba(13, 110, 253, 0.18), transparent 32%),
-        radial-gradient(circle at bottom right, rgba(25, 135, 84, 0.16), transparent 30%),
-        linear-gradient(135deg, #0f172a 0%, #111827 45%, #172033 100%);
+        radial-gradient(circle at top left, rgba(0, 255, 136, 0.12), transparent 38%),
+        radial-gradient(circle at bottom right, rgba(0, 168, 96, 0.10), transparent 34%),
+        linear-gradient(150deg, #040605 0%, #070b09 50%, #0a110d 100%);
       display: flex;
       align-items: center;
       justify-content: center;
@@ -21,11 +22,10 @@
     .login-card {
       width: 100%;
       max-width: 420px;
-      border: 1px solid rgba(255, 255, 255, 0.08);
-      background: rgba(17, 24, 39, 0.92);
-      color: #e5e7eb;
-      box-shadow: 0 24px 80px rgba(0, 0, 0, 0.35);
-      backdrop-filter: blur(10px);
+      border: 1px solid rgba(0, 255, 136, 0.18);
+      background: rgba(9, 16, 12, 0.94);
+      color: #a9c9b7;
+      box-shadow: 0 24px 80px rgba(0, 0, 0, 0.6);
     }
     .brand-badge {
       width: 56px;
@@ -34,23 +34,33 @@
       align-items: center;
       justify-content: center;
       border-radius: 16px;
-      background: linear-gradient(135deg, #2563eb, #10b981);
-      color: white;
+      background: linear-gradient(135deg, #00ff88, #00b864);
+      color: #00160c;
       font-size: 1.4rem;
     }
     .form-control {
-      background: rgba(255, 255, 255, 0.06);
-      border-color: rgba(255, 255, 255, 0.08);
-      color: #f9fafb;
+      background: rgba(255, 255, 255, 0.04);
+      border-color: rgba(0, 255, 136, 0.16);
+      color: #e6fff1;
     }
     .form-control:focus {
-      background: rgba(255, 255, 255, 0.08);
-      color: #fff;
-      border-color: #3b82f6;
-      box-shadow: 0 0 0 0.2rem rgba(59, 130, 246, 0.2);
+      background: rgba(255, 255, 255, 0.06);
+      color: #e6fff1;
+      border-color: #00ff88;
+      box-shadow: 0 0 0 0.2rem rgba(0, 255, 136, 0.18);
     }
     .form-control::placeholder {
-      color: #9ca3af;
+      color: #74907f;
+    }
+    .btn-primary {
+      background: linear-gradient(135deg, #00ff88, #00b864);
+      border: none;
+      color: #00160c;
+      font-weight: 600;
+    }
+    .btn-primary:hover {
+      background: linear-gradient(135deg, #4dffab, #00d476);
+      color: #00160c;
     }
   </style>
 </head>
@@ -58,9 +68,9 @@
   <div class="card login-card rounded-4">
     <div class="card-body p-4 p-md-5">
       <div class="text-center mb-4">
-        <div class="brand-badge mb-3"><i class="bi bi-snow"></i></div>
-        <h3 class="mb-1">Snowwolf 登录</h3>
-        <p class="text-secondary mb-0">仅限 snowwolf 用户访问交易系统</p>
+        <div class="brand-badge mb-3"><i class="bi bi-robot"></i></div>
+        <h3 class="mb-1">PointPivot</h3>
+        <p class="text-secondary mb-0">合约AI量化系统</p>
       </div>
 
       {% if error %}

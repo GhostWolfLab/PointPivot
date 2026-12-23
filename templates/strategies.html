@@ -1,51 +1,106 @@
 {% extends "base.html" %}
-{% block title %}策略管理 - OKX AI{% endblock %}
+{% block title %}{{ '模拟盘策略' if is_demo else '策略管理' }} - PointPivot{% endblock %}
+{% block page_title %}{{ '模拟盘 · 策略管理' if is_demo else '实盘 · 策略管理' }}{% endblock %}
 
 {% block content %}
-<div class="d-flex justify-content-between align-items-center mb-3">
-  <h4><i class="bi bi-gear"></i> AI 策略管理</h4>
-  <a href="/strategies/new" class="btn btn-primary"><i class="bi bi-plus-lg"></i> 新建策略</a>
+<div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+  <div>
+    <h4 class="mb-1">
+      <i class="bi bi-gear"></i> {{ '模拟盘策略' if is_demo else 'AI 策略管理' }}
+    </h4>
+    <p class="text-muted small mb-0">
+      {% if is_demo %}
+        模拟盘使用所选交易所的模拟/测试账户，与实盘完全隔离，可同时运行。
+      {% else %}
+        实盘策略会真实下单，请确认杠杆与名义金额后再启动。
+      {% endif %}
+    </p>
+  </div>
+  <div class="d-flex gap-2">
+    <a href="/strategy-docs" class="btn btn-outline-secondary">
+      <i class="bi bi-file-earmark-text"></i> 策略文档库
+    </a>
+    <a href="{{ '/strategies/new?account=demo' if is_demo else '/strategies/new' }}" class="btn btn-primary">
+      <i class="bi bi-plus-lg"></i> 新建策略
+    </a>
+  </div>
 </div>
 
 {% if not strategies %}
-<div class="text-center py-5 text-muted">
-  <i class="bi bi-inbox" style="font-size:3rem"></i>
-  <p class="mt-2">暂无策略，点击右上角创建</p>
+<div class="card">
+  <div class="card-body text-center py-5 text-muted">
+    <i class="bi bi-inbox" style="font-size:3rem"></i>
+    <p class="mt-3 mb-1">该账户下暂无策略</p>
+    <p class="small mb-3">每个策略对应 <code>strategies/</code> 目录下的一个文档</p>
+    <a href="{{ '/strategies/new?account=demo' if is_demo else '/strategies/new' }}" class="btn btn-sm btn-primary">
+      创建第一个策略
+    </a>
+  </div>
 </div>
 {% else %}
-<div class="row">
+<div class="row g-3">
   {% for s in strategies %}
-  <div class="col-md-6 col-xl-4 mb-3">
+  <div class="col-md-6 col-xl-4">
     <div class="card card-strategy h-100 {{ 'border-success' if s.enabled else 'border-secondary' }}">
       <div class="card-header d-flex justify-content-between align-items-center">
-        <strong>{{ s.name }}</strong>
-        <span class="badge {{ 'bg-light text-success' if s.enabled else 'bg-secondary' }}">
+        <div class="text-truncate me-2" title="{{ s.name }}">
+          <strong>{{ s.name }}</strong>
+          {% if s.exchange and s.exchange != 'okx' %}
+            <span class="badge bg-dark ms-1" title="交易所">{{ s.exchange|upper }}</span>
+          {% endif %}
+          {% if s.source == 'github' %}
+            <i class="bi bi-github ms-1" title="来自 GitHub"></i>
+          {% endif %}
+        </div>
+        <span class="badge {{ 'bg-success' if s.enabled else 'bg-secondary' }}">
           {{ '运行中' if s.enabled else '已停止' }}
         </span>
       </div>
       <div class="card-body">
-        <div class="mb-2">
-          <small class="text-muted">AI模型:</small>
-          <span class="ms-1">{{ s.ai_provider or '全局默认' }} / {{ s.ai_model or '默认' }}</span>
+        <div class="mb-2 small">
+          <span class="text-muted">AI 模型：</span>
+          <span>{{ s.ai_provider or '全局默认' }}{% if s.ai_model %} / {{ s.ai_model }}{% endif %}</span>
         </div>
         <div class="mb-2">
-          <small class="text-muted">交易对:</small>
-          <div>
+          <small class="text-muted">交易对：</small>
+          <div class="mt-1">
             {% for sym in s.symbols %}
             <span class="badge bg-info me-1 mb-1">{{ sym }}</span>
             {% else %}
-            <span class="text-muted">未配置</span>
+            <span class="text-muted small">未固定（使用涨幅榜扫描）</span>
             {% endfor %}
           </div>
         </div>
-        <div class="row text-center mt-2">
-          <div class="col-3"><small class="text-muted d-block">周期</small><strong>{{ s.interval_minutes }}分</strong></div>
-          <div class="col-3"><small class="text-muted d-block">杠杆</small><strong>{{ s.leverage }}x</strong></div>
-          <div class="col-3"><small class="text-muted d-block">开仓名义金额</small><strong>{{ s.position_usdt }} U</strong></div>
-          <div class="col-3"><small class="text-muted d-block">止盈止损</small><strong class="text-info"><i class="bi bi-robot"></i> AI</strong></div>
+        <div class="row text-center mt-3 g-1">
+          <div class="col-3">
+            <small class="text-muted d-block">间隔</small>
+            <strong>{{ s.interval_minutes }}分</strong>
+          </div>
+          <div class="col-3">
+            <small class="text-muted d-block">K线</small>
+            <strong>{{ s.timeframe or '15m' }}</strong>
+          </div>
+          <div class="col-3">
+            <small class="text-muted d-block">名义 / 杠杆</small>
+            <strong>{{ '%g'|format(s.position_usdt or 0) }}U · {{ s.leverage }}x</strong>
+          </div>
+          <div class="col-3">
+            <small class="text-muted d-block">决策模式</small>
+            <strong class="text-info">{{ 'AI' if s.use_ai else '规则' }}</strong>
+          </div>
         </div>
+        {% if s.scan_enabled %}
+        <div class="alert alert-info mt-3 mb-0 py-1 px-2 small">
+          <i class="bi bi-radar"></i> 涨幅榜扫描 Top {{ s.scan_top_n }}
+        </div>
+        {% endif %}
+        {% if s.orphan %}
+        <div class="alert alert-danger mt-3 mb-0 py-1 px-2 small">
+          <i class="bi bi-exclamation-triangle"></i> 对应文档已丢失
+        </div>
+        {% endif %}
       </div>
-      <div class="card-footer d-flex gap-2">
+      <div class="card-footer d-flex flex-wrap gap-2">
         <button class="btn btn-sm {{ 'btn-warning' if s.enabled else 'btn-success' }}"
                 onclick="toggleStrategy({{ s.id }}, this)">
           <i class="bi {{ 'bi-pause' if s.enabled else 'bi-play' }}"></i>
@@ -57,7 +112,16 @@
         <a href="/strategies/{{ s.id }}/edit" class="btn btn-sm btn-outline-secondary">
           <i class="bi bi-pencil"></i> 编辑
         </a>
-        <button class="btn btn-sm btn-outline-danger" onclick="deleteStrategy({{ s.id }}, '{{ s.name }}')">
+        <a href="{{ '/demo/report' if is_demo else '/report' }}?strategy_id={{ s.id }}"
+           class="btn btn-sm btn-outline-info" title="查看该策略的业绩报告">
+          <i class="bi bi-bar-chart-line"></i> 业绩
+        </a>
+        <a href="/backtest?strategy_id={{ s.id }}"
+           class="btn btn-sm btn-outline-primary" title="回测该策略">
+          <i class="bi bi-graph-up-arrow"></i> 回测
+        </a>
+        <button class="btn btn-sm btn-outline-danger ms-auto"
+                onclick="deleteStrategy({{ s.id }}, '{{ s.name|e }}')">
           <i class="bi bi-trash"></i>
         </button>
       </div>
@@ -76,7 +140,10 @@ async function toggleStrategy(id, btn) {
     const data = await api('POST', `/strategies/${id}/toggle`);
     showToast(data.enabled ? '策略已启动' : '策略已暂停');
     setTimeout(() => location.reload(), 500);
-  } catch (e) { showToast(e.message, 'error'); setLoading(btn, false); }
+  } catch (e) {
+    showToast(e.message, 'error');
+    setLoading(btn, false);
+  }
 }
 
 async function runNow(id, btn) {
@@ -84,17 +151,23 @@ async function runNow(id, btn) {
   try {
     const data = await api('POST', `/strategies/${id}/run`);
     showToast(data.message);
-  } catch (e) { showToast('执行失败: ' + e.message, 'error'); }
-  setLoading(btn, false);
+    setTimeout(() => location.reload(), 800);
+  } catch (e) {
+    showToast('执行失败: ' + e.message, 'error');
+  } finally {
+    setLoading(btn, false);
+  }
 }
 
 async function deleteStrategy(id, name) {
-  if (!confirm(`确认删除策略 "${name}"？相关日志和交易记录也会被删除。`)) return;
+  if (!confirm(`确认删除策略 "${name}"？\n\n策略文档会被移动到 strategies/_archive/，但对应的日志与交易记录也会一并删除。`)) return;
   try {
     await api('DELETE', `/strategies/${id}`);
-    showToast('已删除');
+    showToast('已删除，文档已归档');
     setTimeout(() => location.reload(), 500);
-  } catch (e) { showToast('删除失败: ' + e.message, 'error'); }
+  } catch (e) {
+    showToast('删除失败: ' + e.message, 'error');
+  }
 }
 </script>
 {% endblock %}

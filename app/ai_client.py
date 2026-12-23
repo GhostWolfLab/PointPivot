@@ -14,44 +14,66 @@ logger = logging.getLogger(__name__)
 VALID_ACTIONS = {"long", "short", "close_long", "close_short", "hold"}
 
 
-def _get_ai_config(strategy) -> dict:
-    """Resolve AI config: strategy override > global defaults."""
+def _get_ai_config(strategy, doc=None) -> dict:
+    """Resolve AI config: doc > strategy override > global defaults."""
     db = SessionLocal()
     try:
         sys_cfg = db.query(SystemConfig).first()
 
-        provider = strategy.ai_provider or (sys_cfg.ai_default_provider if sys_cfg else "deepseek")
+        doc_provider = getattr(getattr(doc, "ai", None), "provider", "") or ""
+        doc_model = getattr(getattr(doc, "ai", None), "model", "") or ""
+        doc_base_url = getattr(getattr(doc, "ai", None), "base_url", "") or ""
+
+        provider = doc_provider or strategy.ai_provider or (
+            sys_cfg.ai_default_provider if sys_cfg else "deepseek"
+        )
         api_key = decrypt_value(strategy.ai_api_key_enc) if strategy.ai_api_key_enc else (
             decrypt_value(sys_cfg.ai_default_api_key_enc) if sys_cfg else ""
         )
-        base_url = strategy.ai_base_url or (sys_cfg.ai_default_base_url if sys_cfg else "")
-        model = strategy.ai_model or (sys_cfg.ai_default_model if sys_cfg else "deepseek-chat")
+        base_url = doc_base_url or strategy.ai_base_url or (
+            sys_cfg.ai_default_base_url if sys_cfg else ""
+        )
+        model = doc_model or strategy.ai_model or (
+            sys_cfg.ai_default_model if sys_cfg else "deepseek-chat"
+        )
 
         return {
             "provider": provider,
             "api_key": api_key,
-            "base_url": base_url.rstrip("/"),
+            "base_url": (base_url or "").rstrip("/"),
             "model": model,
         }
     finally:
         db.close()
 
 
-def call_ai(strategy, prompt: str) -> dict | None:
+def get_ai_info(strategy, doc=None) -> dict:
+    """Resolved AI settings for logs/exports — never includes the API key."""
+    cfg = _get_ai_config(strategy, doc)
+    return {
+        "provider": cfg["provider"],
+        "model": cfg["model"],
+        "base_url": cfg["base_url"],
+    }
+
+
+def call_ai(strategy, prompt: str, *, doc=None, account: str = "live") -> dict | None:
     """
-    Call AI model and parse the JSON response.
-    Returns parsed dict with keys: action, symbol, confidence, reasoning.
-    Returns None on failure.
+    Call the AI model and parse the JSON response.
+    Returns a dict with action/symbol/confidence/reasoning, or None on failure.
     """
-    ai_cfg = _get_ai_config(strategy)
+    ai_cfg = _get_ai_config(strategy, doc)
+    label = getattr(strategy, "slug", None) or strategy.id
 
     if not ai_cfg["base_url"]:
-        logger.error(f"Strategy {strategy.id}: AI base URL not configured")
+        logger.error("Strategy %s: AI base URL not configured", label)
         return None
-    # 本地模型（Ollama/vLLM/LocalAI）可以没有 API Key
+    # Local models (Ollama/vLLM/LocalAI) legitimately have no API key.
     if ai_cfg["provider"] != "local" and not ai_cfg["api_key"]:
-        logger.error(f"Strategy {strategy.id}: AI API key not configured for provider '{ai_cfg['provider']}'")
+        logger.error("Strategy %s: AI API key not configured for provider '%s'",
+                     label, ai_cfg["provider"])
         return None
+
 
     url = f"{ai_cfg['base_url']}/chat/completions"
     headers = {
@@ -77,24 +99,26 @@ def call_ai(strategy, prompt: str) -> dict | None:
 
     try:
         transport = httpx.HTTPTransport(retries=2)
+        # trust_env=False keeps a system-wide proxy from hijacking API calls.
         with httpx.Client(timeout=60.0, verify=False, transport=transport, trust_env=False) as client:
             resp = client.post(url, headers=headers, json=payload)
             resp.raise_for_status()
             data = resp.json()
 
         content = data.get("choices", [{}])[0].get("message", {}).get("content", "")
-        logger.info(f"AI raw response for strategy {strategy.id}: {content[:300]}")
+        logger.info("AI raw response for strategy %s (%s): %s", label, account, content[:300])
 
         return _parse_ai_response(content)
 
     except httpx.TimeoutException:
-        logger.error(f"AI call timeout for strategy {strategy.id}")
+        logger.error("AI call timeout for strategy %s", label)
         return None
     except httpx.HTTPStatusError as e:
-        logger.error(f"AI HTTP error for strategy {strategy.id}: {e.response.status_code} {e.response.text[:200]}")
+        logger.error("AI HTTP error for strategy %s: %s %s",
+                     label, e.response.status_code, e.response.text[:200])
         return None
     except Exception as e:
-        logger.error(f"AI call failed for strategy {strategy.id}: {e}")
+        logger.error("AI call failed for strategy %s: %s", label, e)
         return None
 
 
@@ -121,15 +145,21 @@ def _parse_ai_response(content: str) -> dict | None:
         return None
 
     # Validate required fields
-    action = result.get("action", "").lower().strip()
+    action = str(result.get("action", "")).lower().strip()
     if action not in VALID_ACTIONS:
-        logger.error(f"Invalid action '{action}' from AI")
+        logger.error("Invalid action '%s' from AI", action)
         return None
+
+    try:
+        confidence = int(float(result.get("confidence", 0) or 0))
+    except (TypeError, ValueError):
+        confidence = 0
+    confidence = max(0, min(100, confidence))
 
     return {
         "action": action,
         "symbol": result.get("symbol", ""),
-        "confidence": int(result.get("confidence", 0)),
+        "confidence": confidence,
         "reasoning": str(result.get("reasoning", "")),
         "tp_price": result.get("tp_price"),   # None when hold/close
         "sl_price": result.get("sl_price"),   # None when hold/close

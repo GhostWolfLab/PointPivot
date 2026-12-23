@@ -1,0 +1,405 @@
+{% extends "base.html" %}
+{% block title %}{{ '模拟盘风控' if is_demo else '实盘风控' }} - PointPivot{% endblock %}
+{% block page_title %}{{ '模拟盘' if is_demo else '实盘' }} · 风险控制{% endblock %}
+
+{% block content %}
+{% set sm = risk.summary %}
+<div class="d-flex justify-content-between align-items-start mb-3 flex-wrap gap-2">
+  <div>
+    <h4 class="mb-1">
+      <i class="bi bi-shield-exclamation"></i>
+      {{ '模拟盘风险控制' if is_demo else '实盘风险控制' }}
+      <span class="badge {{ 'badge-demo' if is_demo else 'badge-live' }} ms-2">
+        {{ '模拟盘' if is_demo else '实盘' }}
+      </span>
+    </h4>
+    <p class="text-muted small mb-0">
+      汇总保证金占用、名义敞口、未保护持仓与策略日内亏损；
+      {% if risk.equity_timestamp %}最近权益快照 {{ fmt_bj_time(risk.equity_timestamp) }}{% else %}暂无权益快照{% endif %}
+    </p>
+  </div>
+  <div class="d-flex gap-2 flex-wrap">
+    <button class="btn btn-outline-secondary btn-sm" onclick="syncPositions(this)">
+      <i class="bi bi-arrow-repeat"></i> 同步持仓
+    </button>
+    <button class="btn btn-warning btn-sm" onclick="stopAllStrategies(this)">
+      <i class="bi bi-pause-circle"></i> 紧急停止策略
+    </button>
+    <button class="btn btn-danger btn-sm" onclick="openFlattenModal()">
+      <i class="bi bi-x-octagon"></i> 一键全平
+    </button>
+  </div>
+</div>
+
+{% if risk.alerts %}
+<div class="mb-3">
+  {% for a in risk.alerts %}
+  <div class="alert alert-{{ 'danger' if a.level == 'danger' else ('warning' if a.level == 'warning' else 'info') }} py-2 mb-1 d-flex align-items-center">
+    <i class="bi {{ 'bi-exclamation-octagon' if a.level == 'danger' else ('bi-exclamation-triangle' if a.level == 'warning' else 'bi-info-circle') }} me-2"></i>
+    <span>{{ a.message }}</span>
+  </div>
+  {% endfor %}
+</div>
+{% endif %}
+
+<div class="row g-3 mb-3">
+  <div class="col-6 col-lg-3">
+    <div class="card h-100">
+      <div class="card-body">
+        <small class="text-muted d-block">账户权益</small>
+        <h4 class="mb-1">{{ '%.2f'|format(sm.equity) }}</h4>
+        <small class="text-muted">USDT · 可用 {{ '%.2f'|format(sm.available) }}</small>
+      </div>
+    </div>
+  </div>
+  <div class="col-6 col-lg-3">
+    <div class="card h-100">
+      <div class="card-body">
+        <small class="text-muted d-block">占用保证金</small>
+        <h4 class="mb-1 {{ 'text-danger' if sm.margin_ratio >= 100 else ('text-warning' if sm.margin_ratio >= 80 else '') }}">
+          {{ '%.2f'|format(sm.total_margin) }}
+        </h4>
+        <small class="text-muted">占用率 {{ '%.1f'|format(sm.margin_ratio) }}%</small>
+      </div>
+    </div>
+  </div>
+  <div class="col-6 col-lg-3">
+    <div class="card h-100">
+      <div class="card-body">
+        <small class="text-muted d-block">名义敞口</small>
+        <h4 class="mb-1">{{ '%.2f'|format(sm.notional_exposure) }}</h4>
+        <small class="text-muted">USDT · 账户杠杆 {{ '%.2f'|format(sm.account_leverage) }}x</small>
+      </div>
+    </div>
+  </div>
+  <div class="col-6 col-lg-3">
+    <div class="card h-100">
+      <div class="card-body">
+        <small class="text-muted d-block">持仓未实现盈亏</small>
+        <h4 class="mb-1 {{ 'text-success' if sm.unrealized_pnl >= 0 else 'text-danger' }}">
+          {{ '%+.2f'|format(sm.unrealized_pnl) }}
+        </h4>
+        <small class="text-muted">{{ sm.position_count }} 个持仓</small>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="row g-3 mb-3">
+  <div class="col-6 col-lg-3">
+    <div class="card h-100">
+      <div class="card-body">
+        <small class="text-muted d-block">最大单一持仓占比</small>
+        <h4 class="mb-1">{{ '%.1f'|format(sm.concentration_pct) }}%</h4>
+        <small class="text-muted">名义 {{ '%.2f'|format(sm.largest_notional) }} USDT</small>
+      </div>
+    </div>
+  </div>
+  <div class="col-6 col-lg-3">
+    <div class="card h-100">
+      <div class="card-body">
+        <small class="text-muted d-block">未设置止损的持仓</small>
+        <h4 class="mb-1 {{ 'text-danger' if sm.unprotected_sl else 'text-success' }}">
+          {{ sm.unprotected_sl }}
+        </h4>
+        <small class="text-muted">其中 {{ sm.unprotected_tpsl }} 个无任何止盈止损</small>
+      </div>
+    </div>
+  </div>
+  <div class="col-6 col-lg-3">
+    <div class="card h-100">
+      <div class="card-body">
+        <small class="text-muted d-block">今日已实现盈亏</small>
+        <h4 class="mb-1 {{ 'text-success' if sm.today_realized >= 0 else 'text-danger' }}">
+          {{ '%+.2f'|format(sm.today_realized) }}
+        </h4>
+        <small class="text-muted">{{ sm.today_closed }} 次平仓 · 手续费 {{ '%.2f'|format(sm.today_fees) }}</small>
+      </div>
+    </div>
+  </div>
+  <div class="col-6 col-lg-3">
+    <div class="card h-100">
+      <div class="card-body">
+        <small class="text-muted d-block">日亏损占比基准</small>
+        <h4 class="mb-1">{{ '%.2f'|format(sm.reference_equity) }}</h4>
+        <small class="text-muted">账户首个权益快照（与自动风控一致）</small>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="card mb-3">
+  <div class="card-header d-flex justify-content-between align-items-center">
+    <span><i class="bi bi-wallet2"></i> 持仓风险明细</span>
+    <span class="small text-muted">标记价由未实现盈亏反推，仅供参考</span>
+  </div>
+  <div class="card-body p-0">
+    {% if not risk.positions %}
+    <div class="text-center text-muted py-5">
+      <i class="bi bi-inbox" style="font-size:2.4rem"></i>
+      <p class="mt-2 mb-0">当前无持仓</p>
+    </div>
+    {% else %}
+    <div class="table-responsive">
+      <table class="table table-sm table-hover align-middle mb-0">
+        <thead class="table-dark">
+          <tr>
+            <th>交易对</th>
+            <th>交易所</th>
+            <th>方向</th>
+            <th class="text-end">数量</th>
+            <th class="text-end">均价</th>
+            <th class="text-end">标记价(估)</th>
+            <th class="text-end">杠杆</th>
+            <th class="text-end">保证金</th>
+            <th class="text-end">名义敞口</th>
+            <th class="text-end">未实现盈亏</th>
+            <th>止盈 / 止损</th>
+            <th class="text-end">强平价（距离）</th>
+            <th>策略</th>
+            <th></th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for p in risk.positions %}
+          <tr>
+            <td><strong>{{ p.symbol }}</strong></td>
+            <td><span class="badge bg-dark">{{ (p.exchange or 'okx')|upper }}</span></td>
+            <td>
+              <span class="badge {{ 'bg-success' if p.side == 'long' else 'bg-danger' }}">{{ p.side_label }}</span>
+            </td>
+            <td class="text-end"><small>{{ '%g'|format(p.size) }}</small></td>
+            <td class="text-end"><small>{{ fmt_price(p.avg_price) }}</small></td>
+            <td class="text-end"><small>{{ fmt_price(p.mark_price) }}</small></td>
+            <td class="text-end"><small>{{ p.leverage }}x</small></td>
+            <td class="text-end"><small>{{ '%.2f'|format(p.margin) }}</small></td>
+            <td class="text-end"><small>{{ '%.2f'|format(p.notional) }}</small></td>
+            <td class="text-end {{ 'text-success' if p.unrealized_pnl >= 0 else 'text-danger' }}">
+              <small>{{ '%+.2f'|format(p.unrealized_pnl) }}</small>
+            </td>
+            <td>
+              {% if p.has_tp %}
+              <span class="badge bg-success-subtle text-success-emphasis me-1">TP {{ fmt_price(p.tp_price) }}</span>
+              {% endif %}
+              {% if p.has_sl %}
+              <span class="badge bg-danger-subtle text-danger-emphasis me-1">SL {{ fmt_price(p.sl_price) }}</span>
+              {% else %}
+              <span class="badge bg-warning text-dark">无止损</span>
+              {% endif %}
+            </td>
+            <td class="text-end">
+              {% if p.liquidation_price > 0 %}
+              <small>{{ fmt_price(p.liquidation_price) }}
+                {% if p.liq_distance_pct is not none %}<span class="text-muted">（{{ '%.2f'|format(p.liq_distance_pct) }}%）</span>{% endif %}
+              </small>
+              {% else %}
+              <small class="text-muted">—</small>
+              {% endif %}
+            </td>
+            <td><span class="badge bg-secondary">{{ p.strategy_name }}</span></td>
+            <td class="text-end">
+              <button class="btn btn-outline-danger btn-sm"
+                      data-symbol="{{ p.symbol }}" data-side="{{ p.side }}"
+                      data-exchange="{{ p.exchange or 'okx' }}"
+                      onclick="closePosition(this)" title="手动平仓">
+                <i class="bi bi-x-circle"></i> 平仓
+              </button>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% endif %}
+  </div>
+</div>
+
+<div class="card">
+  <div class="card-header d-flex justify-content-between align-items-center">
+    <span><i class="bi bi-gear-wide-connected"></i> 策略风控状态</span>
+    <span class="small text-muted">日亏损上限触发后，该策略会自动暂停开仓</span>
+  </div>
+  <div class="card-body p-0">
+    {% if not risk.strategy_rows %}
+    <div class="text-center text-muted py-5">该账户下暂无策略</div>
+    {% else %}
+    <div class="table-responsive">
+      <table class="table table-sm table-hover align-middle mb-0">
+        <thead class="table-dark">
+          <tr>
+            <th>策略</th>
+            <th>运行状态</th>
+            <th class="text-end">今日已实现</th>
+            <th class="text-end">当日亏损占比 / 上限</th>
+            <th class="text-end">今日平仓</th>
+            <th class="text-end">当前持仓</th>
+            <th class="text-end">仓位 / 杠杆</th>
+            <th>风控参数</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for s in risk.strategy_rows %}
+          <tr>
+            <td><strong>{{ s.name }}</strong></td>
+            <td>
+              {% if not s.enabled %}
+              <span class="badge bg-secondary">已停止</span>
+              {% elif s.exceeded %}
+              <span class="badge bg-danger">已触发日亏损上限</span>
+              {% else %}
+              <span class="badge bg-success">正常运行</span>
+              {% endif %}
+            </td>
+            <td class="text-end {{ 'text-success' if s.today_realized >= 0 else 'text-danger' }}">
+              {{ '%+.2f'|format(s.today_realized) }}
+            </td>
+            <td class="text-end">
+              {% if s.today_realized < 0 %}
+              <span class="{{ 'text-danger' if s.exceeded else 'text-warning' }}">{{ '%.2f'|format(s.today_loss_pct) }}%</span>
+              {% else %}
+              <span class="text-muted">—</span>
+              {% endif %}
+              <span class="text-muted">/</span>
+              {% if s.daily_loss_limit_pct > 0 %}
+              {{ '%.1f'|format(s.daily_loss_limit_pct) }}%
+              {% else %}
+              <span class="text-muted">未设置</span>
+              {% endif %}
+            </td>
+            <td class="text-end">{{ s.today_closed }}</td>
+            <td class="text-end">{{ s.open_positions }}</td>
+            <td class="text-end">
+              <small>{{ '%.0f'|format(s.position_usdt) }}U · {{ s.leverage }}x</small>
+            </td>
+            <td>
+              <small class="text-muted">
+                置信度≥{{ s.min_confidence }} ·
+                最大持仓 {{ s.max_open_positions if s.max_open_positions else '不限' }} ·
+                冷却 {{ s.cooldown_minutes }}分
+                {% if s.min_rr_ratio > 0 %} · 盈亏比≥{{ '%g'|format(s.min_rr_ratio) }}{% endif %}
+              </small>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% endif %}
+  </div>
+</div>
+
+<div class="text-muted small mt-3">
+  <i class="bi bi-info-circle"></i>
+  「今日」按 UTC 0 点（北京时间 {{ risk.today.day_start_bj }}）起统计，与策略内置的日亏损上限口径一致；
+  日亏损占比以当日首个权益快照 {{ '%.2f'|format(sm.reference_equity) }} USDT 为基准（当日暂无快照时回退到最早快照）。
+</div>
+
+<!-- One-click flatten modal -->
+<div class="modal fade" id="flattenModal" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title"><i class="bi bi-exclamation-triangle text-danger"></i> 一键全平 {{ risk.account_label }}</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+      </div>
+      <div class="modal-body">
+        <p>
+          将市价平掉当前账户的全部 <strong>{{ sm.position_count }}</strong> 个持仓，并撤销对应的止盈止损单。
+          此操作不可撤销。
+        </p>
+        <div class="form-check">
+          <input class="form-check-input" type="checkbox" id="flattenStopStrategies" checked>
+          <label class="form-check-label" for="flattenStopStrategies">
+            同时停止该账户全部运行中的策略（推荐，避免平仓后立刻重新开仓）
+          </label>
+        </div>
+        <div class="alert alert-warning py-2 mt-3 mb-0 small">
+          {% if is_demo %}模拟盘操作不会影响真实资金。{% else %}实盘操作会真实下单，请确认无误后再继续。{% endif %}
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">取消</button>
+        <button type="button" class="btn btn-danger" id="flattenConfirmBtn" onclick="confirmFlatten()">
+          确认全平
+        </button>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+const RISK_ACCOUNT = '{{ account }}';
+
+async function syncPositions(btn) {
+  setLoading(btn, true);
+  try {
+    const data = await api('POST', `/positions/sync?account=${RISK_ACCOUNT}`);
+    showToast(data.message);
+    setTimeout(() => location.reload(), 600);
+  } catch (e) {
+    showToast('同步失败: ' + e.message, 'error');
+    setLoading(btn, false);
+  }
+}
+
+async function closePosition(btn) {
+  const symbol = btn.dataset.symbol;
+  const side = btn.dataset.side;
+  const exchange = btn.dataset.exchange || 'okx';
+  const sideLabel = side === 'long' ? '多' : '空';
+  if (!confirm(`确认平仓 ${exchange.toUpperCase()} ${symbol} ${sideLabel}？`)) return;
+  setLoading(btn, true);
+  try {
+    const data = await api('POST', '/positions/close', {
+      account: RISK_ACCOUNT, symbol: symbol, side: side, exchange: exchange,
+    });
+    showToast(data.message + (data.warning ? '（' + data.warning + '）' : ''));
+    setTimeout(() => location.reload(), 700);
+  } catch (e) {
+    showToast('平仓失败: ' + e.message, 'error');
+    setLoading(btn, false);
+  }
+}
+
+async function stopAllStrategies(btn) {
+  if (!confirm('确认停止当前账户全部运行中的策略？\n\n停止后不会自动重新开仓，需要手动重新启动。')) return;
+  setLoading(btn, true);
+  try {
+    const data = await api('POST', '/risk/stop-strategies', { account: RISK_ACCOUNT });
+    showToast(data.message, 'warning');
+    setTimeout(() => location.reload(), 700);
+  } catch (e) {
+    showToast('操作失败: ' + e.message, 'error');
+    setLoading(btn, false);
+  }
+}
+
+function openFlattenModal() {
+  bootstrap.Modal.getOrCreateInstance(document.getElementById('flattenModal')).show();
+}
+
+async function confirmFlatten() {
+  const btn = document.getElementById('flattenConfirmBtn');
+  const stopStrategies = document.getElementById('flattenStopStrategies').checked;
+  setLoading(btn, true);
+  try {
+    const data = await api('POST', '/risk/close-all', {
+      account: RISK_ACCOUNT, stop_strategies: stopStrategies,
+    });
+    bootstrap.Modal.getOrCreateInstance(document.getElementById('flattenModal')).hide();
+    let message = data.message;
+    if (data.failed) {
+      const firstFail = (data.results || []).find(r => !r.ok);
+      if (firstFail) message += '（' + firstFail.symbol + ': ' + firstFail.message + '）';
+    }
+    showToast(message, data.failed ? 'warning' : 'success');
+    setTimeout(() => location.reload(), 1000);
+  } catch (e) {
+    showToast('全平失败: ' + e.message, 'error');
+    setLoading(btn, false);
+  }
+}
+</script>
+{% endblock %}

@@ -1,0 +1,430 @@
+{% extends "base.html" %}
+{% block title %}{{ '模拟盘业绩报告' if is_demo else '实盘业绩报告' }}{% if strategy %} · {{ strategy.name }}{% endif %} - PointPivot{% endblock %}
+{% block page_title %}{{ '模拟盘' if is_demo else '实盘' }} · 业绩报告{% endblock %}
+{% block head %}
+<script src="/static/chart-lite.js?v=3"></script>
+{% endblock %}
+
+{% block content %}
+{% set base_url = '/demo/report' if is_demo else '/report' %}
+{% set sm = report.summary %}
+{% set chart = report.chart %}
+
+<div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+  <div>
+    <h4 class="mb-1">
+      <i class="bi bi-bar-chart-line"></i>
+      {{ '模拟盘业绩报告' if is_demo else '实盘业绩报告' }}
+      <span class="badge {{ 'badge-demo' if is_demo else 'badge-live' }} ms-2">
+        {{ '模拟盘' if is_demo else '实盘' }}
+      </span>
+    </h4>
+    <p class="text-muted small mb-0">
+      {% if strategy %}
+        当前查看策略 <strong>{{ strategy.name }}</strong> 的区间业绩
+        <a href="{{ base_url }}?days={{ days }}" class="ms-1">查看全部策略</a>
+      {% else %}
+        统计区间内已平仓交易的业绩；净值相关指标来自每 5 分钟的权益快照。
+      {% endif %}
+    </p>
+  </div>
+  <div class="d-flex gap-2 flex-wrap">
+    <form class="d-flex gap-2" method="get" action="{{ base_url }}">
+      <select name="days" class="form-select form-select-sm" style="width:130px" onchange="this.form.submit()">
+        {% for d, label in period_options %}
+        <option value="{{ d }}" {{ 'selected' if days == d else '' }}>{{ label }}</option>
+        {% endfor %}
+      </select>
+      <select name="strategy_id" class="form-select form-select-sm" style="width:200px" onchange="this.form.submit()">
+        <option value="">全部策略</option>
+        {% for s in strategies %}
+        <option value="{{ s.id }}" {{ 'selected' if strategy and strategy.id == s.id else '' }}>{{ s.name }}</option>
+        {% endfor %}
+      </select>
+    </form>
+    <a class="btn btn-outline-secondary btn-sm"
+       href="/api/reports/trades.csv?account={{ account }}&days={{ days }}{% if strategy %}&strategy_id={{ strategy.id }}{% endif %}">
+      <i class="bi bi-download"></i> 导出成交 CSV
+    </a>
+    {% if not strategy %}
+    <a class="btn btn-outline-secondary btn-sm"
+       href="/api/reports/strategies.csv?account={{ account }}&days={{ days }}">
+      <i class="bi bi-download"></i> 导出策略汇总 CSV
+    </a>
+    {% endif %}
+  </div>
+</div>
+
+<div class="row g-3 mb-3">
+  <div class="col-6 col-lg-3">
+    <div class="card h-100">
+      <div class="card-body">
+        <small class="text-muted d-block">已实现盈亏</small>
+        <h4 class="mb-1 {{ 'text-success' if sm.realized_pnl >= 0 else 'text-danger' }}">
+          {{ '%+.2f'|format(sm.realized_pnl) }}
+        </h4>
+        <small class="text-muted">{{ sm.closed_count }} 次平仓</small>
+      </div>
+    </div>
+  </div>
+  <div class="col-6 col-lg-3">
+    <div class="card h-100">
+      <div class="card-body">
+        <small class="text-muted d-block">净盈亏</small>
+        <h4 class="mb-1 {{ 'text-success' if sm.net_pnl >= 0 else 'text-danger' }}">
+          {{ '%+.2f'|format(sm.net_pnl) }}
+        </h4>
+        <small class="text-muted">手续费 {{ '%.2f'|format(sm.fees) }} USDT</small>
+      </div>
+    </div>
+  </div>
+  <div class="col-6 col-lg-3">
+    <div class="card h-100">
+      <div class="card-body">
+        <small class="text-muted d-block">胜率</small>
+        <h4 class="mb-1">{{ '%.1f'|format(sm.win_rate) }}%</h4>
+        <small class="text-muted">{{ sm.win_count }} 胜 / {{ sm.loss_count }} 负</small>
+      </div>
+    </div>
+  </div>
+  <div class="col-6 col-lg-3">
+    <div class="card h-100">
+      <div class="card-body">
+        <small class="text-muted d-block">盈亏比</small>
+        <h4 class="mb-1">
+          {{ '%.2f'|format(sm.payoff_ratio) if sm.payoff_ratio is not none else '—' }}
+        </h4>
+        <small class="text-muted">均盈 {{ '%.2f'|format(sm.avg_win) }} · 均亏 {{ '%.2f'|format(sm.avg_loss) }}</small>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="row g-3 mb-3">
+  <div class="col-6 col-lg-3">
+    <div class="card h-100">
+      <div class="card-body">
+        <small class="text-muted d-block">盈利因子</small>
+        <h4 class="mb-1">
+          {{ '%.2f'|format(sm.profit_factor) if sm.profit_factor is not none else '—' }}
+        </h4>
+        <small class="text-muted">毛盈利 {{ '%.2f'|format(sm.gross_profit) }} / 毛亏损 {{ '%.2f'|format(sm.gross_loss) }}</small>
+      </div>
+    </div>
+  </div>
+  <div class="col-6 col-lg-3">
+    <div class="card h-100">
+      <div class="card-body">
+        <small class="text-muted d-block">最大回撤</small>
+        {% if strategy %}
+        <h4 class="mb-1">{{ '%.2f'|format(sm.drawdown_abs) }}</h4>
+        <small class="text-muted">USDT · 策略累计盈亏回落</small>
+        {% else %}
+        <h4 class="mb-1">{{ '%.2f'|format(sm.drawdown_pct) }}%</h4>
+        <small class="text-muted">USDT {{ '%.2f'|format(sm.drawdown_abs) }} · 区间内净值回落</small>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+  <div class="col-6 col-lg-3">
+    <div class="card h-100">
+      <div class="card-body">
+        {% if strategy %}
+        <small class="text-muted d-block">当前持仓</small>
+        <h4 class="mb-1">{{ sm.open_positions }}</h4>
+        <small class="text-muted">该策略当前持仓数</small>
+        {% else %}
+        <small class="text-muted d-block">夏普比率</small>
+        <h4 class="mb-1">
+          {{ '%.2f'|format(sm.sharpe) if sm.sharpe is not none else '—' }}
+        </h4>
+        <small class="text-muted">按日权益收益年化</small>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+  <div class="col-6 col-lg-3">
+    <div class="card h-100">
+      <div class="card-body">
+        <small class="text-muted d-block">持仓未实现盈亏</small>
+        <h4 class="mb-1 {{ 'text-success' if sm.unrealized_pnl >= 0 else 'text-danger' }}">
+          {{ '%+.2f'|format(sm.unrealized_pnl) }}
+        </h4>
+        <small class="text-muted">{{ sm.open_positions }} 个持仓 · 保证金 {{ '%.2f'|format(sm.margin) }}</small>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="row g-3 mb-3">
+  <div class="col-12">
+    <div class="card h-100">
+      <div class="card-header d-flex justify-content-between align-items-center flex-wrap gap-2">
+        <span>
+          <i class="bi bi-graph-up"></i>
+          {% if strategy %}{{ strategy.name }} · 累计已实现盈亏{% else %}账户净值曲线{% endif %}
+        </span>
+        {% if not strategy %}
+        <span class="small text-muted">
+          当前权益 <strong>{{ '%.2f'|format(sm.latest_equity) }}</strong> USDT
+          {% if sm.period_return is not none %}
+            · 区间收益
+            <strong class="{{ 'text-success' if sm.period_return >= 0 else 'text-danger' }}">
+              {{ '%+.2f'|format(sm.period_return) }}%
+            </strong>
+          {% endif %}
+        </span>
+        {% endif %}
+      </div>
+      <div class="card-body">
+        {% if not chart.labels %}
+        <div class="text-center text-muted py-4">
+          {{ '暂无平仓记录' if strategy else '暂无净值数据，系统每 5 分钟记录一次' }}
+        </div>
+        {% else %}
+        <canvas id="reportChart" height="110"></canvas>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+</div>
+
+{% if not strategy %}
+<div class="card mb-3">
+  <div class="card-header d-flex justify-content-between align-items-center">
+    <span><i class="bi bi-trophy"></i> 策略业绩排行</span>
+    <span class="small text-muted">按已实现盈亏排序，点击策略名查看单策略报告</span>
+  </div>
+  <div class="card-body p-0">
+    {% if not report.strategy_rows %}
+    <div class="text-center text-muted py-4">该账户下暂无策略</div>
+    {% else %}
+    <div class="table-responsive">
+      <table class="table table-sm table-hover align-middle mb-0">
+        <thead class="table-dark">
+          <tr>
+            <th>策略</th>
+            <th>状态</th>
+            <th class="text-end">平仓</th>
+            <th class="text-end">已实现盈亏</th>
+            <th class="text-end">净盈亏</th>
+            <th class="text-end">胜率</th>
+            <th class="text-end">盈亏比</th>
+            <th class="text-end">最大回撤</th>
+            <th class="text-end">持仓浮盈</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for row in report.strategy_rows %}
+          <tr>
+            <td>
+              {% if row.strategy_id %}
+              <a class="text-decoration-none" href="{{ base_url }}?days={{ days }}&strategy_id={{ row.strategy_id }}">
+                <strong>{{ row.name }}</strong>
+              </a>
+              {% else %}
+              <strong>{{ row.name }}</strong>
+              {% endif %}
+            </td>
+            <td>
+              <span class="badge {{ 'bg-success' if row.enabled else 'bg-secondary' }}">
+                {{ '运行中' if row.enabled else '已停止' }}
+              </span>
+            </td>
+            <td class="text-end">{{ row.closed_count }}</td>
+            <td class="text-end {{ 'text-success' if row.realized_pnl >= 0 else 'text-danger' }}">
+              {{ '%+.2f'|format(row.realized_pnl) }}
+            </td>
+            <td class="text-end {{ 'text-success' if row.net_pnl >= 0 else 'text-danger' }}">
+              {{ '%+.2f'|format(row.net_pnl) }}
+            </td>
+            <td class="text-end">{{ '%.1f'|format(row.win_rate) }}%</td>
+            <td class="text-end">
+              {{ '%.2f'|format(row.payoff_ratio) if row.payoff_ratio is not none else '—' }}
+            </td>
+            <td class="text-end"><small>{{ '%.2f'|format(row.max_drawdown) }}</small></td>
+            <td class="text-end {{ 'text-success' if row.unrealized >= 0 else 'text-danger' }}">
+              <small>{{ '%+.2f'|format(row.unrealized) }}</small>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% endif %}
+  </div>
+</div>
+{% endif %}
+
+<div class="row g-3 mb-3">
+  <div class="{{ 'col-xl-5' if not strategy else 'col-12' }}">
+    <div class="card h-100">
+      <div class="card-header"><i class="bi bi-coin"></i> 按交易对拆分</div>
+      <div class="card-body p-0">
+        {% if not report.symbol_rows %}
+        <div class="text-center text-muted py-4">暂无成交</div>
+        {% else %}
+        <div class="table-responsive">
+          <table class="table table-sm table-hover align-middle mb-0">
+            <thead class="table-dark">
+              <tr>
+                <th>交易对</th>
+                <th class="text-end">平仓</th>
+                <th class="text-end">已实现盈亏</th>
+                <th class="text-end">胜率</th>
+                <th class="text-end">手续费</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for row in report.symbol_rows %}
+              <tr>
+                <td><small>{{ row.symbol }}</small></td>
+                <td class="text-end">{{ row.closed_count }}</td>
+                <td class="text-end {{ 'text-success' if row.realized_pnl >= 0 else 'text-danger' }}">
+                  <small>{{ '%+.2f'|format(row.realized_pnl) }}</small>
+                </td>
+                <td class="text-end"><small>{{ '%.1f'|format(row.win_rate) }}%</small></td>
+                <td class="text-end"><small>{{ '%.2f'|format(row.fees) }}</small></td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+  {% if not strategy %}
+  <div class="col-xl-7">
+    <div class="card h-100">
+      <div class="card-header"><i class="bi bi-calendar3"></i> 月度收益</div>
+      <div class="card-body p-0">
+        {% if not report.monthly %}
+        <div class="text-center text-muted py-4">暂无足够的权益快照</div>
+        {% else %}
+        <div class="table-responsive">
+          <table class="table table-sm table-hover align-middle mb-0">
+            <thead class="table-dark">
+              <tr>
+                <th>月份</th>
+                <th class="text-end">月初权益</th>
+                <th class="text-end">月末权益</th>
+                <th class="text-end">收益率</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for row in report.monthly %}
+              <tr>
+                <td><small>{{ row.month }}</small></td>
+                <td class="text-end"><small>{{ '%.2f'|format(row.start) }}</small></td>
+                <td class="text-end"><small>{{ '%.2f'|format(row.end) }}</small></td>
+                <td class="text-end {{ 'text-success' if row.return_pct >= 0 else 'text-danger' }}">
+                  <small>{{ '%+.2f'|format(row.return_pct) }}%</small>
+                </td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+  {% endif %}
+</div>
+
+<div class="card">
+  <div class="card-header d-flex justify-content-between align-items-center">
+    <span><i class="bi bi-receipt"></i> 最近平仓</span>
+    <a href="{{ '/demo/trades' if is_demo else '/trades' }}{% if strategy %}?strategy_id={{ strategy.id }}{% endif %}" class="small">全部成交</a>
+  </div>
+  <div class="card-body p-0">
+    {% if not report.recent_closed %}
+    <div class="text-center text-muted py-4">暂无平仓记录</div>
+    {% else %}
+    <div class="table-responsive">
+      <table class="table table-sm table-hover align-middle mb-0">
+        <thead class="table-dark">
+          <tr>
+            <th>时间</th>
+            <th>策略</th>
+            <th>交易对</th>
+            <th>方向</th>
+            <th class="text-end">价格</th>
+            <th class="text-end">数量</th>
+            <th class="text-end">盈亏</th>
+            <th class="text-end">手续费</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for t in report.recent_closed %}
+          <tr>
+            <td><small class="text-muted">{{ fmt_bj_time(t.created_at, '%m-%d %H:%M') }}</small></td>
+            <td><span class="badge bg-secondary">{{ strategy_label(t.strategy_id, strategy_names) }}</span></td>
+            <td><small>{{ t.symbol }}</small></td>
+            <td>
+              <span class="badge {{ 'bg-success' if t.side == 'long' else 'bg-danger' }}">
+                {{ '多' if t.side == 'long' else '空' }}
+              </span>
+            </td>
+            <td class="text-end"><small>{{ fmt_price(t.price) }}</small></td>
+            <td class="text-end"><small>{{ t.quantity }}</small></td>
+            <td class="text-end {{ 'text-success' if (t.pnl or 0) >= 0 else 'text-danger' }}">
+              <small>{{ '%+.4f'|format(t.pnl) if t.pnl is not none else '-' }}</small>
+            </td>
+            <td class="text-end"><small>{{ '%.4f'|format(t.fee) if t.fee else '0' }}</small></td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+{% if report.chart.labels %}
+(function() {
+  const chartData = {{ chart_json|safe }};
+  const css = getComputedStyle(document.documentElement);
+  const chartLine = (css.getPropertyValue('--chart-line') || '#00ff88').trim();
+  const chartLine2 = (css.getPropertyValue('--chart-line-2') || '#00a35f').trim();
+  const chartGrid = (css.getPropertyValue('--chart-grid') || '#1a2a21').trim();
+  const textColor = (css.getPropertyValue('--text-1') || '#a9c9b7').trim();
+
+  function hexToRgba(hex, alpha) {
+    const v = hex.replace('#', '').trim();
+    if (v.length !== 6) return `rgba(0, 255, 136, ${alpha})`;
+    const r = parseInt(v.slice(0, 2), 16);
+    const g = parseInt(v.slice(2, 4), 16);
+    const b = parseInt(v.slice(4, 6), 16);
+    return `rgba(${r},${g},${b},${alpha})`;
+  }
+
+  new Chart(document.getElementById('reportChart'), {
+    type: 'line',
+    data: {
+      labels: chartData.labels,
+      datasets: [{
+        label: chartData.label,
+        data: chartData.values,
+        borderColor: chartLine,
+        backgroundColor: hexToRgba(chartLine2, 0.12),
+        fill: true, tension: 0.3, pointRadius: 1,
+      }],
+    },
+    options: {
+      responsive: true,
+      plugins: { legend: { labels: { color: textColor } } },
+      scales: {
+        x: { ticks: { maxTicksLimit: 12, color: textColor }, grid: { color: chartGrid } },
+        y: { ticks: { color: textColor }, grid: { color: chartGrid } },
+      },
+    },
+  });
+})();
+{% endif %}
+</script>
+{% endblock %}

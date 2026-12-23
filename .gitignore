@@ -8,3 +8,7 @@ node_modules/
 dist/
 .idea/
 .vscode/
+# 本地验证脚本产生的临时目录
+.verify*/
+.shot/
+.preview/

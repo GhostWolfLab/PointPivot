@@ -1,193 +1,378 @@
 {% extends "base.html" %}
-{% block title %}系统配置 - OKX AI{% endblock %}
+{% block title %}系统配置 - PointPivot{% endblock %}
+{% block page_title %}系统 · 配置{% endblock %}
 
 {% block content %}
-<h4 class="mb-3"><i class="bi bi-sliders"></i> 系统配置</h4>
+{% set okx_live_ok = config.okx_live_api_key_set and config.okx_live_secret_key_set and config.okx_live_passphrase_set %}
+{% set okx_demo_ok = config.okx_sim_api_key_set and config.okx_sim_secret_key_set and config.okx_sim_passphrase_set %}
+
+<div class="d-flex justify-content-between align-items-start mb-3 flex-wrap gap-2">
+  <div>
+    <h4 class="mb-1"><i class="bi bi-sliders"></i> 系统配置</h4>
+    <p class="text-muted small mb-0">
+      API 凭证、AI 模型、通知与策略仓库；实盘与模拟盘相互独立，可同时运行。
+    </p>
+  </div>
+  <div class="d-flex gap-2 flex-wrap">
+    <a href="/strategy-docs" class="btn btn-outline-secondary btn-sm">
+      <i class="bi bi-file-earmark-text"></i> 策略文档库
+    </a>
+    <button type="submit" form="configForm" class="btn btn-primary btn-sm js-save-config">
+      <i class="bi bi-save"></i> 保存配置
+    </button>
+  </div>
+</div>
+
+<div class="settings-status-row mb-3">
+  <span class="status-pill {{ 'ok' if okx_live_ok else 'off' }}">
+    <i class="bi bi-broadcast"></i> OKX 实盘
+  </span>
+  <span class="status-pill {{ 'ok' if okx_demo_ok else 'off' }}">
+    <i class="bi bi-beaker"></i> OKX 模拟盘
+  </span>
+  <span class="status-pill {{ 'ok' if extra_credentials else 'off' }}">
+    <i class="bi bi-currency-exchange"></i> 其他交易所 {{ extra_credentials|length }}
+  </span>
+  <span class="status-pill {{ 'ok' if config.ai_default_api_key_set else 'off' }}">
+    <i class="bi bi-cpu"></i> AI 密钥
+  </span>
+  <span class="status-pill {{ 'ok' if config.tg_bot_token_set and config.tg_chat_id else 'off' }}">
+    <i class="bi bi-telegram"></i> Telegram
+  </span>
+</div>
+
+<div class="settings-chip-nav mb-3">
+  <a class="settings-chip" href="#settings-okx"><i class="bi bi-key"></i> OKX</a>
+  <a class="settings-chip" href="#settings-exchanges"><i class="bi bi-currency-exchange"></i> 其他交易所</a>
+  <a class="settings-chip" href="#settings-ai"><i class="bi bi-cpu"></i> AI</a>
+  <a class="settings-chip" href="#settings-telegram"><i class="bi bi-telegram"></i> Telegram</a>
+  <a class="settings-chip" href="#settings-repo"><i class="bi bi-github"></i> 策略仓库</a>
+</div>
 
 <form id="configForm" onsubmit="return saveConfig(event)">
-  <!-- OKX API -->
-  <div class="card mb-4">
-    <div class="card-header"><i class="bi bi-key"></i> OKX API 配置</div>
-    <div class="card-body">
-      <div class="form-check form-switch mb-3">
-        <input name="okx_simulated" type="checkbox" class="form-check-input" id="simSwitch"
-               {{ 'checked' if config.okx_simulated else '' }} onchange="toggleSimWarning()">
-        <label class="form-check-label" for="simSwitch" id="simLabel">
-          {{ '🟢 当前: 模拟盘模式 (使用模拟盘 API)' if config.okx_simulated else '🔴 当前: 实盘模式 (使用实盘 API)' }}
-        </label>
-      </div>
 
-      <div class="border rounded p-3 mb-3" id="positionModeBox">
-        <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
-          <strong><i class="bi bi-diagram-3"></i> 账户持仓模式</strong>
-          <span id="positionModeBadge" class="badge text-bg-secondary">检测中...</span>
-        </div>
-        <div class="row g-2 align-items-end">
-          <div class="col-md-4">
-            <label class="form-label mb-1">切换为</label>
-            <select id="positionModeSelect" class="form-select">
-              <option value="net_mode">单向持仓 (net_mode)</option>
-              <option value="long_short_mode">双向持仓 (long_short_mode)</option>
-            </select>
+  <!-- OKX API -->
+  <div class="card setting-section mb-4" id="settings-okx">
+    <div class="card-header">
+      <div class="setting-section-title"><i class="bi bi-key"></i> OKX API 配置</div>
+      <span class="setting-section-sub">实盘用真实资金 · 模拟盘走 OKX 模拟环境</span>
+    </div>
+    <div class="card-body">
+
+      <div class="cred-grid">
+        <div class="cred-panel">
+          <div class="cred-panel-head">
+            <div class="cred-panel-title"><i class="bi bi-broadcast"></i> 实盘 API 凭证</div>
+            <span class="status-pill {{ 'ok' if okx_live_ok else 'off' }}">
+              {{ '已配置' if okx_live_ok else '未配置' }}
+            </span>
           </div>
-          <div class="col-md-3">
-            <button type="button" class="btn btn-outline-primary w-100" id="setPositionModeBtn" onclick="setPositionMode()">
-              应用持仓模式
+          <div>
+            <label class="field-label" for="okxLiveKey">API Key</label>
+            <div class="input-group">
+              <input id="okxLiveKey" name="okx_live_api_key" type="password" class="form-control"
+                     autocomplete="off"
+                     placeholder="{{ '已设置，留空保持不变' if config.okx_live_api_key_set else '未设置' }}">
+              <span class="input-group-text">
+                <i class="bi {{ 'bi-check-circle text-success' if config.okx_live_api_key_set else 'bi-x-circle text-danger' }}"></i>
+              </span>
+            </div>
+          </div>
+          <div>
+            <label class="field-label" for="okxLiveSecret">Secret Key</label>
+            <div class="input-group">
+              <input id="okxLiveSecret" name="okx_live_secret_key" type="password" class="form-control"
+                     autocomplete="off"
+                     placeholder="{{ '已设置，留空保持不变' if config.okx_live_secret_key_set else '未设置' }}">
+              <span class="input-group-text">
+                <i class="bi {{ 'bi-check-circle text-success' if config.okx_live_secret_key_set else 'bi-x-circle text-danger' }}"></i>
+              </span>
+            </div>
+          </div>
+          <div>
+            <label class="field-label" for="okxLivePass">Passphrase</label>
+            <div class="input-group">
+              <input id="okxLivePass" name="okx_live_passphrase" type="password" class="form-control"
+                     autocomplete="off"
+                     placeholder="{{ '已设置，留空保持不变' if config.okx_live_passphrase_set else '未设置' }}">
+              <span class="input-group-text">
+                <i class="bi {{ 'bi-check-circle text-success' if config.okx_live_passphrase_set else 'bi-x-circle text-danger' }}"></i>
+              </span>
+            </div>
+          </div>
+          <div class="cred-actions">
+            <button type="button" class="btn btn-outline-info btn-sm"
+                    onclick="testConnection('live', this)">
+              <i class="bi bi-wifi"></i> 测试连接
+            </button>
+            <button type="button" class="btn btn-outline-secondary btn-sm"
+                    onclick="loadPositionMode('live')">
+              <i class="bi bi-diagram-3"></i> 读取持仓模式
             </button>
           </div>
-          <div class="col-md-5">
-            <div id="positionModeTip" class="form-text">
-              注: 切换模式前请先平掉相关持仓/挂单，否则交易所可能拒绝切换。
+          <div id="connResultLive" class="d-none"></div>
+          <div id="posModeLive" class="small text-muted"></div>
+        </div>
+
+        <div class="cred-panel">
+          <div class="cred-panel-head">
+            <div class="cred-panel-title"><i class="bi bi-beaker"></i> 模拟盘 API 凭证</div>
+            <span class="status-pill {{ 'ok' if okx_demo_ok else 'off' }}">
+              {{ '已配置' if okx_demo_ok else '未配置' }}
+            </span>
+          </div>
+          <div>
+            <label class="field-label" for="okxDemoKey">API Key</label>
+            <div class="input-group">
+              <input id="okxDemoKey" name="okx_sim_api_key" type="password" class="form-control"
+                     autocomplete="off"
+                     placeholder="{{ '已设置，留空保持不变' if config.okx_sim_api_key_set else '未设置' }}">
+              <span class="input-group-text">
+                <i class="bi {{ 'bi-check-circle text-success' if config.okx_sim_api_key_set else 'bi-x-circle text-danger' }}"></i>
+              </span>
             </div>
           </div>
+          <div>
+            <label class="field-label" for="okxDemoSecret">Secret Key</label>
+            <div class="input-group">
+              <input id="okxDemoSecret" name="okx_sim_secret_key" type="password" class="form-control"
+                     autocomplete="off"
+                     placeholder="{{ '已设置，留空保持不变' if config.okx_sim_secret_key_set else '未设置' }}">
+              <span class="input-group-text">
+                <i class="bi {{ 'bi-check-circle text-success' if config.okx_sim_secret_key_set else 'bi-x-circle text-danger' }}"></i>
+              </span>
+            </div>
+          </div>
+          <div>
+            <label class="field-label" for="okxDemoPass">Passphrase</label>
+            <div class="input-group">
+              <input id="okxDemoPass" name="okx_sim_passphrase" type="password" class="form-control"
+                     autocomplete="off"
+                     placeholder="{{ '已设置，留空保持不变' if config.okx_sim_passphrase_set else '未设置' }}">
+              <span class="input-group-text">
+                <i class="bi {{ 'bi-check-circle text-success' if config.okx_sim_passphrase_set else 'bi-x-circle text-danger' }}"></i>
+              </span>
+            </div>
+          </div>
+          <div class="cred-actions">
+            <button type="button" class="btn btn-outline-info btn-sm"
+                    onclick="testConnection('demo', this)">
+              <i class="bi bi-wifi"></i> 测试连接
+            </button>
+            <button type="button" class="btn btn-outline-secondary btn-sm"
+                    onclick="loadPositionMode('demo')">
+              <i class="bi bi-diagram-3"></i> 读取持仓模式
+            </button>
+          </div>
+          <div id="connResultDemo" class="d-none"></div>
+          <div id="posModeDemo" class="small text-muted"></div>
         </div>
       </div>
 
-      <div class="row g-3 mb-3">
-        <div class="col-lg-6">
-          <div class="border rounded p-3 h-100">
-            <h6 class="mb-3"><i class="bi bi-cash-stack"></i> 实盘 API 凭证</h6>
-            <div class="mb-2">
-              <label class="form-label">实盘 API Key</label>
-              <div class="input-group">
-                <input name="okx_live_api_key" type="password" class="form-control"
-                       placeholder="{{ '••••••(已设置)' if config.okx_live_api_key_set else '未设置' }}">
-                <span class="input-group-text">
-                  <i class="bi {{ 'bi-check-circle text-success' if config.okx_live_api_key_set else 'bi-x-circle text-danger' }}"></i>
-                </span>
-              </div>
-            </div>
-            <div class="mb-2">
-              <label class="form-label">实盘 Secret Key</label>
-              <div class="input-group">
-                <input name="okx_live_secret_key" type="password" class="form-control"
-                       placeholder="{{ '••••••(已设置)' if config.okx_live_secret_key_set else '未设置' }}">
-                <span class="input-group-text">
-                  <i class="bi {{ 'bi-check-circle text-success' if config.okx_live_secret_key_set else 'bi-x-circle text-danger' }}"></i>
-                </span>
-              </div>
-            </div>
-            <div>
-              <label class="form-label">实盘 Passphrase</label>
-              <div class="input-group">
-                <input name="okx_live_passphrase" type="password" class="form-control"
-                       placeholder="{{ '••••••(已设置)' if config.okx_live_passphrase_set else '未设置' }}">
-                <span class="input-group-text">
-                  <i class="bi {{ 'bi-check-circle text-success' if config.okx_live_passphrase_set else 'bi-x-circle text-danger' }}"></i>
-                </span>
-              </div>
-            </div>
-          </div>
-        </div>
+      <div class="setting-divider"></div>
 
-        <div class="col-lg-6">
-          <div class="border rounded p-3 h-100 bg-light">
-            <h6 class="mb-3"><i class="bi bi-bezier2"></i> 模拟盘 API 凭证</h6>
-            <div class="mb-2">
-              <label class="form-label">模拟盘 API Key</label>
-              <div class="input-group">
-                <input name="okx_sim_api_key" type="password" class="form-control"
-                       placeholder="{{ '••••••(已设置)' if config.okx_sim_api_key_set else '未设置' }}">
-                <span class="input-group-text">
-                  <i class="bi {{ 'bi-check-circle text-success' if config.okx_sim_api_key_set else 'bi-x-circle text-danger' }}"></i>
-                </span>
-              </div>
-            </div>
-            <div class="mb-2">
-              <label class="form-label">模拟盘 Secret Key</label>
-              <div class="input-group">
-                <input name="okx_sim_secret_key" type="password" class="form-control"
-                       placeholder="{{ '••••••(已设置)' if config.okx_sim_secret_key_set else '未设置' }}">
-                <span class="input-group-text">
-                  <i class="bi {{ 'bi-check-circle text-success' if config.okx_sim_secret_key_set else 'bi-x-circle text-danger' }}"></i>
-                </span>
-              </div>
-            </div>
-            <div>
-              <label class="form-label">模拟盘 Passphrase</label>
-              <div class="input-group">
-                <input name="okx_sim_passphrase" type="password" class="form-control"
-                       placeholder="{{ '••••••(已设置)' if config.okx_sim_passphrase_set else '未设置' }}">
-                <span class="input-group-text">
-                  <i class="bi {{ 'bi-check-circle text-success' if config.okx_sim_passphrase_set else 'bi-x-circle text-danger' }}"></i>
-                </span>
-              </div>
-            </div>
-          </div>
+      <div class="row g-3">
+        <div class="col-lg-8">
+          <label class="field-label" for="okxProxy">HTTP 代理（OKX 与公共行情请求共用）</label>
+          <input id="okxProxy" name="okx_proxy" class="form-control" value="{{ config.okx_proxy }}"
+                 placeholder="如 http://127.0.0.1:7890 或 socks5://127.0.0.1:1080">
+          <div class="form-text">两个账户共用该代理，留空表示直连。</div>
+        </div>
+        <div class="col-lg-4">
+          <label class="field-label" for="defaultAccount">默认账户（新建策略时预选）</label>
+          <select id="defaultAccount" name="default_account" class="form-select">
+            <option value="demo" {{ 'selected' if config.default_account != 'live' else '' }}>模拟盘</option>
+            <option value="live" {{ 'selected' if config.default_account == 'live' else '' }}>实盘</option>
+          </select>
+          <div class="form-text">仅影响新建策略时的默认选择。</div>
         </div>
       </div>
+    </div>
+  </div>
 
-      <div class="mb-3">
-        <label class="form-label">HTTP 代理 (国内访问 OKX 必须)</label>
-        <input name="okx_proxy" class="form-control" value="{{ config.okx_proxy }}"
-               placeholder="如 http://127.0.0.1:7890 或 socks5://127.0.0.1:1080">
-        <div class="form-text">如果你在国内，需要设置代理才能访问 OKX API。留空表示直连。</div>
-      </div>
-      <div class="alert alert-danger {{ '' if not config.okx_simulated else 'd-none' }}" id="liveWarning">
-        <i class="bi bi-exclamation-triangle"></i>
-        <strong>警告：</strong>当前为实盘模式，将使用实盘 API 与真实资金交易，请确保已配置正确的实盘凭证并了解风险！
+  <!-- Other exchanges -->
+  <div class="card setting-section mb-4" id="settings-exchanges">
+    <div class="card-header">
+      <div class="setting-section-title"><i class="bi bi-currency-exchange"></i> 其他交易所凭证</div>
+      <span class="setting-section-sub">Binance USDT-M 合约 · Bybit 永续合约</span>
+    </div>
+    <div class="card-body">
+      <div class="alert alert-secondary py-2 small mb-3">
+        <i class="bi bi-info-circle"></i>
+        凭证按「交易所 + 账户」保存；模拟盘会启用对应交易所的测试网/沙盒模式（如该交易所支持）。
+        交易对可用 OKX 风格（如 <code>BTC-USDT-SWAP</code>）或 ccxt 统一合约符号（如 <code>BTC/USDT:USDT</code>），系统会按交易所自动转换。
       </div>
 
-      <div class="mt-3">
-        <button type="button" class="btn btn-outline-info" id="testConnBtn" onclick="testConnection()">
-          <i class="bi bi-wifi"></i> 当前生效凭证连通性测试
-        </button>
-        <div id="connResult" class="mt-2 d-none"></div>
+      {% if not extra_credentials %}
+      <div class="empty-state">
+        <i class="bi bi-key"></i> 尚未配置其他交易所凭证
+      </div>
+      {% else %}
+      <div class="extra-cred-list">
+        {% for c in extra_credentials %}
+        <div class="extra-cred-item">
+          <div class="extra-cred-meta">
+            <strong>{{ c.exchange_label }}</strong>
+            <span class="badge {{ 'badge-live' if c.account == 'live' else 'badge-demo' }}">
+              {{ '实盘' if c.account == 'live' else '模拟盘' }}
+            </span>
+            <span class="cred-tag {{ 'ok' if c.api_key_set else 'off' }}">
+              <i class="bi {{ 'bi-check-circle' if c.api_key_set else 'bi-x-circle' }}"></i> Key
+            </span>
+            <span class="cred-tag {{ 'ok' if c.secret_key_set else 'off' }}">
+              <i class="bi {{ 'bi-check-circle' if c.secret_key_set else 'bi-x-circle' }}"></i> Secret
+            </span>
+            <span class="cred-tag {{ 'ok' if c.passphrase_set else 'off' }}">
+              <i class="bi {{ 'bi-check-circle' if c.passphrase_set else 'bi-dash' }}"></i> Passphrase
+            </span>
+            {% if c.proxy %}
+            <span class="cred-tag"><i class="bi bi-router"></i> {{ c.proxy }}</span>
+            {% endif %}
+          </div>
+          <div class="d-flex gap-2">
+            <button type="button" class="btn btn-outline-info btn-sm"
+                    onclick="testExtraConnection('{{ c.exchange }}', '{{ c.account }}', this)">
+              <i class="bi bi-wifi"></i> 测试
+            </button>
+            <button type="button" class="btn btn-outline-danger btn-sm"
+                    onclick="deleteExtraCred('{{ c.exchange }}', '{{ c.account }}', this)">
+              <i class="bi bi-trash"></i>
+            </button>
+          </div>
+          <div id="extraConn-{{ c.exchange }}-{{ c.account }}" class="extra-cred-result small"></div>
+        </div>
+        {% endfor %}
+      </div>
+      {% endif %}
+
+      <div class="form-panel" id="extraCredForm"
+           onkeydown="if(event.key==='Enter'){event.preventDefault();saveExtraCred(event);}">
+        <div class="extra-cred-form-title">
+          <i class="bi bi-plus-circle"></i> 添加 / 更新凭证
+        </div>
+        <div class="row g-2 align-items-end">
+          <div class="col-md-2">
+            <label class="field-label" for="extraExchange">交易所</label>
+            <select id="extraExchange" name="exchange" class="form-select">
+              {% for ex, label in extra_exchange_options %}
+              <option value="{{ ex }}">{{ label }}</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="col-md-2">
+            <label class="field-label" for="extraAccount">账户</label>
+            <select id="extraAccount" name="account" class="form-select">
+              <option value="demo">模拟盘</option>
+              <option value="live">实盘</option>
+            </select>
+          </div>
+          <div class="col-md-2">
+            <label class="field-label" for="extraKey">API Key</label>
+            <input id="extraKey" name="api_key" type="password" class="form-control" autocomplete="off">
+          </div>
+          <div class="col-md-2">
+            <label class="field-label" for="extraSecret">Secret</label>
+            <input id="extraSecret" name="secret_key" type="password" class="form-control" autocomplete="off">
+          </div>
+          <div class="col-md-2">
+            <label class="field-label" for="extraPass">Passphrase（可选）</label>
+            <input id="extraPass" name="passphrase" type="password" class="form-control" autocomplete="off">
+          </div>
+          <div class="col-md-2">
+            <label class="field-label" for="extraProxy">代理（可选）</label>
+            <input id="extraProxy" name="proxy" class="form-control" placeholder="留空用全局代理">
+          </div>
+        </div>
+        <div class="d-flex align-items-center gap-2 flex-wrap mt-2">
+          <button type="button" class="btn btn-outline-primary btn-sm" onclick="saveExtraCred(event)">
+            <i class="bi bi-save"></i> 保存凭证
+          </button>
+          <span class="small text-muted">更新已有凭证时，留空的 Key / Secret 保持不变。</span>
+        </div>
       </div>
     </div>
   </div>
 
   <!-- AI Global Config -->
-  <div class="card mb-4">
-    <div class="card-header"><i class="bi bi-cpu"></i> 全局 AI 配置 (策略未覆盖时使用)</div>
+  <div class="card setting-section mb-4" id="settings-ai">
+    <div class="card-header">
+      <div class="setting-section-title"><i class="bi bi-cpu"></i> 全局 AI 配置</div>
+      <span class="setting-section-sub">策略未单独覆盖时使用</span>
+    </div>
     <div class="card-body">
-      <div class="row mb-3">
-        <div class="col-md-3">
-          <label class="form-label">默认 AI 提供商</label>
-          <select name="ai_default_provider" class="form-select">
+      <div class="row g-3 mb-3">
+        <div class="col-md-6 col-xl-3">
+          <label class="field-label" for="aiProvider">默认 AI 提供商</label>
+          <select id="aiProvider" name="ai_default_provider" class="form-select">
             <option value="deepseek" {{ 'selected' if config.ai_default_provider == 'deepseek' else '' }}>DeepSeek</option>
             <option value="qwen" {{ 'selected' if config.ai_default_provider == 'qwen' else '' }}>Qwen (通义千问)</option>
             <option value="local" {{ 'selected' if config.ai_default_provider == 'local' else '' }}>本地模型 (Ollama/vLLM/LocalAI)</option>
             <option value="other" {{ 'selected' if config.ai_default_provider == 'other' else '' }}>其他</option>
           </select>
         </div>
-        <div class="col-md-3">
-          <label class="form-label">默认模型</label>
-          <input name="ai_default_model" class="form-control" value="{{ config.ai_default_model }}" placeholder="如 deepseek-chat">
+        <div class="col-md-6 col-xl-3">
+          <label class="field-label" for="aiModel">默认模型</label>
+          <input id="aiModel" name="ai_default_model" class="form-control"
+                 value="{{ config.ai_default_model }}" placeholder="如 deepseek-chat">
         </div>
-        <div class="col-md-3">
-          <label class="form-label">API Base URL</label>
-          <input name="ai_default_base_url" class="form-control" value="{{ config.ai_default_base_url }}" placeholder="如 https://api.deepseek.com/v1">
+        <div class="col-md-6 col-xl-3">
+          <label class="field-label" for="aiBase">API Base URL</label>
+          <input id="aiBase" name="ai_default_base_url" class="form-control"
+                 value="{{ config.ai_default_base_url }}"
+                 placeholder="如 https://api.deepseek.com/v1">
         </div>
-        <div class="col-md-3">
-          <label class="form-label">API Key</label>
+        <div class="col-md-6 col-xl-3">
+          <label class="field-label" for="aiKey">API Key</label>
           <div class="input-group">
-            <input name="ai_default_api_key" type="password" class="form-control"
-                   placeholder="{{ '••••••(已设置)' if config.ai_default_api_key_set else '未设置' }}">
+            <input id="aiKey" name="ai_default_api_key" type="password" class="form-control"
+                   autocomplete="off"
+                   placeholder="{{ '已设置，留空保持不变' if config.ai_default_api_key_set else '未设置' }}">
             <span class="input-group-text">
               <i class="bi {{ 'bi-check-circle text-success' if config.ai_default_api_key_set else 'bi-x-circle text-danger' }}"></i>
             </span>
           </div>
         </div>
       </div>
-      <div class="text-muted small">
-        <p class="mb-1"><strong>DeepSeek:</strong> Base URL = <code>https://api.deepseek.com/v1</code>, Model = <code>deepseek-chat</code></p>
-        <p class="mb-1"><strong>Qwen:</strong> Base URL = <code>https://dashscope.aliyuncs.com/compatible-mode/v1</code>, Model = <code>qwen-plus</code></p>
-        <p class="mb-0"><strong>本地模型 (Ollama/vLLM/LocalAI):</strong> Base URL 填本地地址如 <code>http://localhost:11434/v1</code>（Ollama）或 <code>http://localhost:8000/v1</code>（vLLM），API Key 可留空；Model 填实际部署的模型名</p>
+      <div class="row g-2">
+        <div class="col-md-4">
+          <div class="hint-card">
+            <strong>DeepSeek</strong>
+            <code>https://api.deepseek.com/v1</code>
+            <span>推荐模型：<code>deepseek-chat</code></span>
+          </div>
+        </div>
+        <div class="col-md-4">
+          <div class="hint-card">
+            <strong>Qwen（通义千问）</strong>
+            <code>https://dashscope.aliyuncs.com/compatible-mode/v1</code>
+            <span>推荐模型：<code>qwen-plus</code></span>
+          </div>
+        </div>
+        <div class="col-md-4">
+          <div class="hint-card">
+            <strong>本地模型</strong>
+            <code>http://localhost:11434/v1</code>
+            <span>Ollama / vLLM，API Key 可留空</span>
+          </div>
+        </div>
       </div>
     </div>
   </div>
 
-  <!-- Telegram Notification -->
-  <div class="card mb-4">
-    <div class="card-header"><i class="bi bi-telegram"></i> Telegram 开仓通知</div>
+  <!-- Telegram -->
+  <div class="card setting-section mb-4" id="settings-telegram">
+    <div class="card-header">
+      <div class="setting-section-title"><i class="bi bi-telegram"></i> Telegram 开仓通知</div>
+      <span class="setting-section-sub">可选 · 每次开仓时发送</span>
+    </div>
     <div class="card-body">
       <div class="row g-3">
         <div class="col-md-4">
-          <label class="form-label">Bot Token</label>
+          <label class="field-label" for="tgToken">Bot Token</label>
           <div class="input-group">
-            <input name="tg_bot_token" type="password" class="form-control"
-                   placeholder="{{ '••••••(已设置)' if config.tg_bot_token_set else '未设置，如 123456:ABC-xyz' }}">
+            <input id="tgToken" name="tg_bot_token" type="password" class="form-control"
+                   autocomplete="off"
+                   placeholder="{{ '已设置，留空保持不变' if config.tg_bot_token_set else '未设置，如 123456:ABC-xyz' }}">
             <span class="input-group-text">
               <i class="bi {{ 'bi-check-circle text-success' if config.tg_bot_token_set else 'bi-x-circle text-danger' }}"></i>
             </span>
@@ -195,182 +380,266 @@
           <div class="form-text">通过 @BotFather 创建机器人后获取</div>
         </div>
         <div class="col-md-4">
-          <label class="form-label">Chat ID</label>
-          <input name="tg_chat_id" class="form-control" value="{{ config.tg_chat_id }}"
+          <label class="field-label" for="tgChat">Chat ID</label>
+          <input id="tgChat" name="tg_chat_id" class="form-control" value="{{ config.tg_chat_id }}"
                  placeholder="如 123456789 或 -100xxxxxxxxx">
           <div class="form-text">个人 ID 或群组 ID，可通过 @userinfobot 获取</div>
         </div>
         <div class="col-md-4">
-          <label class="form-label">Telegram 代理 (可选)</label>
-          <input name="tg_proxy" class="form-control" value="{{ config.tg_proxy }}"
+          <label class="field-label" for="tgProxy">Telegram 代理（可选）</label>
+          <input id="tgProxy" name="tg_proxy" class="form-control" value="{{ config.tg_proxy }}"
                  placeholder="如 http://127.0.0.1:7890">
-          <div class="form-text">国内访问 Telegram API 需配置代理，留空直连</div>
+          <div class="form-text">留空直连</div>
         </div>
       </div>
-      <div class="mt-3">
+      <div class="d-flex align-items-center gap-2 flex-wrap mt-3">
         <button type="button" class="btn btn-outline-info btn-sm" onclick="testTelegram()">
           <i class="bi bi-send"></i> 发送测试消息
         </button>
-        <div id="tgTestResult" class="mt-2 d-none"></div>
-      </div>
-      <div class="form-text mt-2">
-        <i class="bi bi-info-circle"></i> 仅在策略成功<strong>开仓</strong>时发送通知，包含交易对、方向、开仓价、止盈止损及决策理由。
+        <div id="tgTestResult" class="d-none"></div>
       </div>
     </div>
   </div>
 
-  <button type="submit" class="btn btn-primary" id="saveBtn">保存配置</button>
-  <span class="text-success ms-2 d-none" id="savedTip"><i class="bi bi-check-circle"></i> 已保存</span>
+  <!-- Strategy repository -->
+  <div class="card setting-section mb-4" id="settings-repo">
+    <div class="card-header">
+      <div class="setting-section-title"><i class="bi bi-github"></i> 策略仓库（GitHub）</div>
+      <span class="setting-section-sub">公开仓库 · 匿名读取</span>
+    </div>
+    <div class="card-body">
+      <div class="alert alert-secondary py-2 small mb-3">
+        <i class="bi bi-info-circle"></i>
+        策略文档以 Markdown 文件保存在 <code>strategies/</code> 目录。填写公开仓库后，
+        可在「策略文档」页点击「检查 GitHub 更新」扫描并拉取新文档。
+      </div>
+      <div class="row g-3">
+        <div class="col-md-5">
+          <label class="field-label" for="repoName">仓库</label>
+          <input id="repoName" name="strategy_repo" class="form-control"
+                 value="{{ config.strategy_repo }}"
+                 placeholder="owner/repo 或 https://github.com/owner/repo">
+        </div>
+        <div class="col-md-4">
+          <label class="field-label" for="repoPath">文档目录</label>
+          <input id="repoPath" name="strategy_repo_path" class="form-control"
+                 value="{{ config.strategy_repo_path }}" placeholder="strategies">
+          <div class="form-text">仓库中存放策略 .md 的目录</div>
+        </div>
+        <div class="col-md-3">
+          <label class="field-label" for="repoRef">分支 / Tag</label>
+          <input id="repoRef" name="strategy_repo_ref" class="form-control"
+                 value="{{ config.strategy_repo_ref }}" placeholder="main">
+        </div>
+      </div>
+      <div class="form-check form-switch mt-3">
+        <input name="strategy_sync_on_start" type="checkbox" class="form-check-input"
+               id="syncOnStart" {{ 'checked' if config.strategy_sync_on_start else '' }}>
+        <label class="form-check-label" for="syncOnStart">
+          启动时自动检查一次仓库更新（只提示，不自动覆盖本地文档）
+        </label>
+      </div>
+    </div>
+    <div class="card-footer d-flex justify-content-between align-items-center flex-wrap gap-2">
+      <small class="text-muted">拉取的文档默认「停用」并归属模拟盘，确认参数后再手动启用。</small>
+      <a href="/strategy-docs" class="btn btn-sm btn-outline-primary">
+        <i class="bi bi-cloud-download"></i> 前往同步
+      </a>
+    </div>
+  </div>
+
+  <div class="settings-savebar">
+    <div class="d-flex align-items-center gap-2 flex-wrap">
+      <strong>配置保存</strong>
+      <span class="small text-muted">保存后立即生效，并自动刷新页面。</span>
+      <span class="text-success d-none" id="savedTip">
+        <i class="bi bi-check-circle"></i> 已保存
+      </span>
+    </div>
+    <button type="submit" class="btn btn-primary js-save-config" id="saveBtn">
+      <i class="bi bi-save"></i> 保存配置
+    </button>
+  </div>
 </form>
 {% endblock %}
 
 {% block scripts %}
 <script>
-function toggleSimWarning() {
-  const checked = document.getElementById('simSwitch').checked;
-  document.getElementById('simLabel').textContent = checked
-    ? '🟢 当前: 模拟盘模式 (使用模拟盘 API)'
-    : '🔴 当前: 实盘模式 (使用实盘 API)';
-  document.getElementById('liveWarning').classList.toggle('d-none', checked);
-}
-
-function renderPositionMode(mode) {
-  const badge = document.getElementById('positionModeBadge');
-  const select = document.getElementById('positionModeSelect');
-  const text = mode === 'long_short_mode' ? '双向持仓' : '单向持仓';
-  badge.textContent = text;
-  badge.className = mode === 'long_short_mode' ? 'badge text-bg-success' : 'badge text-bg-primary';
-  select.value = mode;
-}
-
-async function loadPositionMode() {
-  const badge = document.getElementById('positionModeBadge');
-  try {
-    const data = await api('GET', '/system/position-mode');
-    renderPositionMode(data.mode || 'net_mode');
-  } catch (e) {
-    badge.textContent = '检测失败';
-    badge.className = 'badge text-bg-danger';
-    document.getElementById('positionModeTip').textContent = '读取失败: ' + e.message;
-  }
-}
-
-async function setPositionMode() {
-  const btn = document.getElementById('setPositionModeBtn');
-  const mode = document.getElementById('positionModeSelect').value;
-  const modeText = mode === 'long_short_mode' ? '双向持仓' : '单向持仓';
-  if (!confirm('确认切换持仓模式为「' + modeText + '」？')) {
-    return;
-  }
-
+function testConnection(account, btn) {
+  const box = document.getElementById(account === 'live' ? 'connResultLive' : 'connResultDemo');
   setLoading(btn, true);
-  try {
-    const data = await api('PUT', '/system/position-mode', { mode });
-    renderPositionMode(data.mode || mode);
-    document.getElementById('positionModeTip').textContent = data.message || ('已切换为' + modeText);
-    showToast(data.message || '持仓模式切换成功');
-  } catch (e) {
-    showToast('切换失败: ' + e.message, 'error');
-    document.getElementById('positionModeTip').textContent = '切换失败: ' + e.message;
-  }
-  setLoading(btn, false);
+  box.className = 'mt-2';
+  box.classList.remove('d-none');
+  box.innerHTML = '<span class="text-muted small"><span class="spinner-border spinner-border-sm"></span> 测试中…</span>';
+
+  fetch(`/api/system/test-connection?account=${account}`, { method: 'POST' })
+    .then(async r => {
+      const data = await r.json();
+      if (!r.ok) throw new Error(data.detail || '请求失败');
+      return data;
+    })
+    .then(data => {
+      box.className = 'mt-2 alert py-2 small ' + (data.ok ? 'alert-success' : 'alert-danger');
+      const icon = data.ok ? 'bi-check-circle-fill' : 'bi-x-circle-fill';
+      box.innerHTML = `<i class="bi ${icon}"></i> <strong>${escapeHtml(data.mode)}</strong> — ${escapeHtml(data.message)}`;
+    })
+    .catch(e => {
+      box.className = 'mt-2 alert alert-danger py-2 small';
+      box.innerHTML = `<i class="bi bi-x-circle-fill"></i> 请求失败：${escapeHtml(e.message)}`;
+    })
+    .finally(() => setLoading(btn, false));
 }
 
-async function testConnection() {
-  const btn = document.getElementById('testConnBtn');
-  const resultDiv = document.getElementById('connResult');
-  setLoading(btn, true);
-  resultDiv.className = 'mt-2';
-  resultDiv.innerHTML = '<span class="text-muted"><span class="spinner-border spinner-border-sm"></span> 测试中...</span>';
-  try {
-    const data = await api('POST', '/system/test-connection');
-    if (data.ok) {
-      resultDiv.className = 'mt-2 alert alert-success py-2';
-      resultDiv.innerHTML = `<i class="bi bi-check-circle-fill"></i> <strong>${data.mode}</strong> — ${data.message}`;
-    } else {
-      resultDiv.className = 'mt-2 alert alert-danger py-2';
-      resultDiv.innerHTML = `<i class="bi bi-x-circle-fill"></i> <strong>${data.mode}</strong> — ${data.message}`;
-    }
-    if (data.debug) {
-      resultDiv.innerHTML += `<details class="mt-1"><summary class="small text-muted" style="cursor:pointer">原始结构 (调试)</summary><pre class="small mb-0" style="max-height:200px;overflow:auto">${JSON.stringify(data.debug, null, 2)}</pre></details>`;
-    }
-  } catch (e) {
-    resultDiv.className = 'mt-2 alert alert-danger py-2';
-    resultDiv.innerHTML = `<i class="bi bi-x-circle-fill"></i> 请求失败: ${e.message}`;
-  }
-  setLoading(btn, false);
+function loadPositionMode(account) {
+  const box = document.getElementById(account === 'live' ? 'posModeLive' : 'posModeDemo');
+  box.innerHTML = '<span class="spinner-border spinner-border-sm"></span> 读取中…';
+  fetch(`/api/system/position-mode?account=${account}`)
+    .then(async r => {
+      const data = await r.json();
+      if (!r.ok) throw new Error(data.detail || '读取失败');
+      return data;
+    })
+    .then(data => {
+      box.innerHTML = `<i class="bi bi-diagram-3"></i> 持仓模式：<strong>${escapeHtml(data.mode_label)}</strong>
+        <code class="ms-1">${escapeHtml(data.mode)}</code>`;
+    })
+    .catch(e => {
+      box.innerHTML = `<span class="text-danger"><i class="bi bi-x-circle"></i> ${escapeHtml(e.message)}</span>`;
+    });
 }
 
 async function saveConfig(e) {
   e.preventDefault();
   const fd = new FormData(document.getElementById('configForm'));
-  const simulated = !!fd.get('okx_simulated');
-
-  // Warn on switching to live
-  if (!simulated) {
-    if (!confirm('确认切换到实盘模式？这将使用真实资金进行交易！')) {
-      document.getElementById('simSwitch').checked = true;
-      toggleSimWarning();
-      return false;
-    }
-  }
+  const btnList = Array.from(document.querySelectorAll('.js-save-config'));
 
   const payload = {
-    okx_simulated: simulated,
     okx_proxy: fd.get('okx_proxy') || '',
     ai_default_provider: fd.get('ai_default_provider'),
     ai_default_base_url: fd.get('ai_default_base_url'),
     ai_default_model: fd.get('ai_default_model'),
+    default_account: fd.get('default_account') || 'demo',
+    strategy_repo: fd.get('strategy_repo') || '',
+    strategy_repo_path: fd.get('strategy_repo_path') || 'strategies',
+    strategy_repo_ref: fd.get('strategy_repo_ref') || 'main',
+    strategy_sync_on_start: !!fd.get('strategy_sync_on_start'),
+    tg_chat_id: fd.get('tg_chat_id') || '',
+    tg_proxy: fd.get('tg_proxy') || '',
   };
-  if (fd.get('okx_live_api_key')) payload.okx_live_api_key = fd.get('okx_live_api_key');
-  if (fd.get('okx_live_secret_key')) payload.okx_live_secret_key = fd.get('okx_live_secret_key');
-  if (fd.get('okx_live_passphrase')) payload.okx_live_passphrase = fd.get('okx_live_passphrase');
-  if (fd.get('okx_sim_api_key')) payload.okx_sim_api_key = fd.get('okx_sim_api_key');
-  if (fd.get('okx_sim_secret_key')) payload.okx_sim_secret_key = fd.get('okx_sim_secret_key');
-  if (fd.get('okx_sim_passphrase')) payload.okx_sim_passphrase = fd.get('okx_sim_passphrase');
-  if (fd.get('ai_default_api_key')) payload.ai_default_api_key = fd.get('ai_default_api_key');
-  payload.tg_chat_id = fd.get('tg_chat_id') || '';
-  payload.tg_proxy = fd.get('tg_proxy') || '';
-  if (fd.get('tg_bot_token')) payload.tg_bot_token = fd.get('tg_bot_token');
+  ['okx_live_api_key', 'okx_live_secret_key', 'okx_live_passphrase',
+   'okx_sim_api_key', 'okx_sim_secret_key', 'okx_sim_passphrase',
+   'ai_default_api_key', 'tg_bot_token'].forEach(k => {
+    const v = fd.get(k);
+    if (v) payload[k] = v;
+  });
 
-  const btn = document.getElementById('saveBtn');
-  setLoading(btn, true);
+  btnList.forEach(b => setLoading(b, true));
   try {
     await api('PUT', '/system/config', payload);
     showToast('配置已保存');
-    document.getElementById('savedTip').classList.remove('d-none');
+    const tip = document.getElementById('savedTip');
+    if (tip) tip.classList.remove('d-none');
     setTimeout(() => location.reload(), 800);
-  } catch (e) {
-    showToast('保存失败: ' + e.message, 'error');
-    setLoading(btn, false);
+  } catch (err) {
+    showToast('保存失败：' + err.message, 'error');
+    btnList.forEach(b => setLoading(b, false));
   }
   return false;
 }
 
 async function testTelegram() {
   const fd = new FormData(document.getElementById('configForm'));
-  const resultDiv = document.getElementById('tgTestResult');
-  resultDiv.className = 'mt-2';
-  resultDiv.innerHTML = '<span class="text-muted"><span class="spinner-border spinner-border-sm"></span> 发送中...</span>';
+  const box = document.getElementById('tgTestResult');
+  box.className = 'mt-2';
+  box.classList.remove('d-none');
+  box.innerHTML = '<span class="text-muted small"><span class="spinner-border spinner-border-sm"></span> 发送中…</span>';
   try {
     const data = await api('POST', '/system/test-telegram', {
       tg_bot_token: fd.get('tg_bot_token') || '',
       tg_chat_id: fd.get('tg_chat_id') || '',
       tg_proxy: fd.get('tg_proxy') || '',
     });
-    if (data.ok) {
-      resultDiv.className = 'mt-2 alert alert-success py-2';
-      resultDiv.innerHTML = `<i class="bi bi-check-circle-fill"></i> ${data.message}`;
-    } else {
-      resultDiv.className = 'mt-2 alert alert-danger py-2';
-      resultDiv.innerHTML = `<i class="bi bi-x-circle-fill"></i> ${data.message}`;
-    }
+    box.className = 'mt-2 alert py-2 small ' + (data.ok ? 'alert-success' : 'alert-danger');
+    const icon = data.ok ? 'bi-check-circle-fill' : 'bi-x-circle-fill';
+    box.innerHTML = `<i class="bi ${icon}"></i> ${escapeHtml(data.message)}`;
   } catch (e) {
-    resultDiv.className = 'mt-2 alert alert-danger py-2';
-    resultDiv.innerHTML = `<i class="bi bi-x-circle-fill"></i> 请求失败: ${e.message}`;
+    box.className = 'mt-2 alert alert-danger py-2 small';
+    box.innerHTML = `<i class="bi bi-x-circle-fill"></i> 请求失败：${escapeHtml(e.message)}`;
   }
 }
 
-loadPositionMode();
+function extraField(root, name) {
+  const el = root.querySelector(`[name="${name}"]`);
+  return el ? el.value.trim() : '';
+}
+
+async function saveExtraCred(e) {
+  if (e && e.preventDefault) e.preventDefault();
+  const root = document.getElementById('extraCredForm');
+  const payload = {
+    exchange: extraField(root, 'exchange'),
+    account: extraField(root, 'account'),
+    api_key: extraField(root, 'api_key'),
+    secret_key: extraField(root, 'secret_key'),
+    passphrase: extraField(root, 'passphrase'),
+    proxy: extraField(root, 'proxy'),
+  };
+  try {
+    const data = await api('PUT', '/system/exchange-credentials', payload);
+    showToast(data.message || '凭证已保存');
+    setTimeout(() => location.reload(), 700);
+  } catch (err) {
+    showToast('保存失败：' + err.message, 'error');
+  }
+  return false;
+}
+
+async function deleteExtraCred(exchange, account, btn) {
+  const acctLabel = account === 'live' ? '实盘' : '模拟盘';
+  if (!confirm(`确认删除 ${exchange.toUpperCase()} ${acctLabel} 凭证？`)) return;
+  setLoading(btn, true);
+  try {
+    const data = await api('DELETE', `/system/exchange-credentials/${exchange}/${account}`);
+    showToast(data.message || '已删除', 'warning');
+    setTimeout(() => location.reload(), 600);
+  } catch (err) {
+    showToast('删除失败：' + err.message, 'error');
+    setLoading(btn, false);
+  }
+}
+
+async function testExtraConnection(exchange, account, btn) {
+  const box = document.getElementById(`extraConn-${exchange}-${account}`);
+  setLoading(btn, true);
+  if (box) box.innerHTML = '<span class="text-muted">测试中…</span>';
+  try {
+    const resp = await fetch(
+      `/api/system/test-connection?account=${account}&exchange=${exchange}`,
+      { method: 'POST' }
+    );
+    const data = await resp.json();
+    if (!resp.ok) throw new Error(data.detail || '请求失败');
+    if (box) {
+      box.innerHTML = `<span class="${data.ok ? 'text-success' : 'text-danger'}">` +
+        escapeHtml(data.message) + '</span>';
+    }
+  } catch (err) {
+    if (box) {
+      box.innerHTML = '<span class="text-danger">请求失败：' + escapeHtml(err.message) + '</span>';
+    }
+  } finally {
+    setLoading(btn, false);
+  }
+}
+
+const OKX_LIVE_READY = {{ 'true' if okx_live_ok else 'false' }};
+const OKX_DEMO_READY = {{ 'true' if okx_demo_ok else 'false' }};
+
+document.addEventListener('DOMContentLoaded', function () {
+  // Only probe the OKX position mode when full credentials exist; otherwise
+  // the API request is guaranteed to fail and just logs a noisy 400.
+  if (OKX_LIVE_READY) loadPositionMode('live');
+  if (OKX_DEMO_READY || OKX_LIVE_READY) loadPositionMode('demo');
+});
 </script>
 {% endblock %}

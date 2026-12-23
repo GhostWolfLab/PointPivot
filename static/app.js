@@ -58,7 +58,7 @@ function fmtTime(ts) {
 
 function actionBadgeClass(action) {
   const map = { long: 'badge-action-long', short: 'badge-action-short', close_long: 'badge-action-close_long', close_short: 'badge-action-close_short', hold: 'badge-action-hold' };
-  return 'badge ' + (map[action] || 'bg-light text-dark');
+  return 'badge ' + (map[action] || 'bg-secondary');
 }
 
 function actionLabel(action) {

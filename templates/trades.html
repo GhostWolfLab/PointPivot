@@ -1,11 +1,23 @@
 {% extends "base.html" %}
-{% block title %}交易记录 - OKX AI{% endblock %}
+{% block title %}{{ '模拟盘成交' if is_demo else '交易记录' }} - PointPivot{% endblock %}
+{% block page_title %}{{ '模拟盘 · 成交记录' if is_demo else '实盘 · 交易记录' }}{% endblock %}
 
 {% block content %}
-<div class="d-flex justify-content-between align-items-center mb-3">
-  <h4><i class="bi bi-arrow-left-right"></i> 交易记录</h4>
-  <form class="d-flex gap-2" method="get" action="/trades">
-    <select name="strategy_id" class="form-select form-select-sm" style="width:200px" onchange="this.form.submit()">
+{% set base_url = '/demo/trades' if is_demo else '/trades' %}
+{% set filter_qs = '&strategy_id=' ~ filter_strategy_id if filter_strategy_id else '' %}
+
+<div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+  <div>
+    <h4 class="mb-1">
+      <i class="bi bi-arrow-left-right"></i> {{ '模拟盘成交记录' if is_demo else '交易记录' }}
+      <span class="badge {{ 'badge-demo' if is_demo else 'badge-live' }} ms-2">
+        {{ '模拟盘' if is_demo else '实盘' }}
+      </span>
+    </h4>
+    <p class="text-muted small mb-0">共 {{ total }} 条记录</p>
+  </div>
+  <form class="d-flex gap-2" method="get" action="{{ base_url }}">
+    <select name="strategy_id" class="form-select form-select-sm" style="width:220px" onchange="this.form.submit()">
       <option value="">全部策略</option>
       {% for s in strategies %}
       <option value="{{ s.id }}" {{ 'selected' if filter_strategy_id == s.id else '' }}>{{ s.name }}</option>
@@ -15,51 +27,57 @@
 </div>
 
 {% if not trades %}
-<div class="text-center py-5 text-muted">
-  <i class="bi bi-inbox" style="font-size:3rem"></i>
-  <p class="mt-2">暂无交易记录</p>
+<div class="card">
+  <div class="card-body text-center py-5 text-muted">
+    <i class="bi bi-inbox" style="font-size:3rem"></i>
+    <p class="mt-3 mb-0">暂无交易记录</p>
+  </div>
 </div>
 {% else %}
-<!-- Summary -->
-<div class="row mb-3">
-  <div class="col-md-3">
-    <div class="card text-center">
-      <div class="card-body py-2">
-        <small class="text-muted">总交易数</small>
-        <h5>{{ total }}</h5>
+
+<div class="row g-3 mb-3">
+  <div class="col-6 col-md-3">
+    <div class="card h-100">
+      <div class="card-body py-2 text-center">
+        <small class="text-muted d-block">交易笔数</small>
+        <h5 class="mb-0">{{ total }}</h5>
       </div>
     </div>
   </div>
-  <div class="col-md-3">
-    <div class="card text-center">
-      <div class="card-body py-2">
-        <small class="text-muted">总盈亏</small>
-        <h5 class="{{ 'text-success' if total_pnl >= 0 else 'text-danger' }}">
-          {{ '+' if total_pnl >= 0 else '' }}{{ '%.4f'|format(total_pnl) }} USDT
+  <div class="col-6 col-md-3">
+    <div class="card h-100">
+      <div class="card-body py-2 text-center">
+        <small class="text-muted d-block">累计盈亏</small>
+        <h5 class="mb-0 {{ 'text-success' if total_pnl >= 0 else 'text-danger' }}">
+          {{ '%+.4f'|format(total_pnl) }}
         </h5>
       </div>
     </div>
   </div>
-  <div class="col-md-3">
-    <div class="card text-center">
-      <div class="card-body py-2">
-        <small class="text-muted">盈利笔数</small>
-        <h5 class="text-success">{{ win_count }}</h5>
+  <div class="col-6 col-md-3">
+    <div class="card h-100">
+      <div class="card-body py-2 text-center">
+        <small class="text-muted d-block">盈利 / 亏损</small>
+        <h5 class="mb-0">
+          <span class="text-success">{{ win_count }}</span>
+          <span class="text-muted">/</span>
+          <span class="text-danger">{{ loss_count }}</span>
+        </h5>
       </div>
     </div>
   </div>
-  <div class="col-md-3">
-    <div class="card text-center">
-      <div class="card-body py-2">
-        <small class="text-muted">亏损笔数</small>
-        <h5 class="text-danger">{{ loss_count }}</h5>
+  <div class="col-6 col-md-3">
+    <div class="card h-100">
+      <div class="card-body py-2 text-center">
+        <small class="text-muted d-block">累计手续费</small>
+        <h5 class="mb-0">{{ '%.4f'|format(fee_total) }}</h5>
       </div>
     </div>
   </div>
 </div>
 
 <div class="table-responsive">
-  <table class="table table-hover table-sm">
+  <table class="table table-hover table-sm align-middle">
     <thead class="table-dark">
       <tr>
         <th>时间</th>
@@ -77,17 +95,23 @@
     <tbody>
       {% for t in trades %}
       <tr>
-        <td><small>{{ t.created_at.strftime('%m-%d %H:%M:%S') }}</small></td>
+        <td><small class="text-muted">{{ fmt_bj_time(t.created_at, '%m-%d %H:%M:%S') }}</small></td>
         <td><strong>{{ t.symbol }}</strong></td>
         <td><span class="badge {{ 'bg-success' if t.side == 'long' else 'bg-danger' }}">{{ '多' if t.side == 'long' else '空' }}</span></td>
-        <td><span class="badge {{ 'bg-primary' if t.action == 'open' else 'bg-warning text-dark' }}">{{ '开仓' if t.action == 'open' else '平仓' }}</span></td>
-        <td>{{ t.price }}</td>
+        <td>
+          <span class="badge {{ 'bg-primary' if t.action == 'open' else 'bg-warning text-dark' }}">
+            {{ '开仓' if t.action == 'open' else '平仓' }}
+          </span>
+        </td>
+        <td>{{ fmt_price(t.price) }}</td>
         <td>{{ t.quantity }}</td>
         <td class="{{ 'text-success' if (t.pnl or 0) >= 0 else 'text-danger' }}">
-          {% if t.pnl is not none %}{{ '+' if t.pnl >= 0 else '' }}{{ '%.4f'|format(t.pnl) }}{% else %}-{% endif %}
+          {% if t.pnl is not none %}{{ '%+.4f'|format(t.pnl) }}{% else %}-{% endif %}
         </td>
         <td>{{ '%.4f'|format(t.fee) if t.fee else '0' }}</td>
-        <td><span class="badge bg-secondary">{{ strategy_names.get(t.strategy_id, '#' ~ t.strategy_id) }}</span></td>
+        <td>
+          <span class="badge bg-secondary">{{ strategy_label(t.strategy_id, strategy_names) }}</span>
+        </td>
         <td><small class="text-muted">{{ t.order_id[:12] if t.order_id else '-' }}</small></td>
       </tr>
       {% endfor %}
@@ -95,15 +119,14 @@
   </table>
 </div>
 
-<!-- Pagination -->
 <nav>
   <ul class="pagination pagination-sm justify-content-center">
     <li class="page-item {{ 'disabled' if page <= 1 else '' }}">
-      <a class="page-link" href="?page={{ page - 1 }}{{ '&strategy_id=' ~ filter_strategy_id if filter_strategy_id else '' }}">上一页</a>
+      <a class="page-link" href="{{ base_url }}?page={{ page - 1 }}{{ filter_qs }}">上一页</a>
     </li>
     <li class="page-item disabled"><span class="page-link">{{ page }} / {{ total_pages }}</span></li>
     <li class="page-item {{ 'disabled' if page >= total_pages else '' }}">
-      <a class="page-link" href="?page={{ page + 1 }}{{ '&strategy_id=' ~ filter_strategy_id if filter_strategy_id else '' }}">下一页</a>
+      <a class="page-link" href="{{ base_url }}?page={{ page + 1 }}{{ filter_qs }}">下一页</a>
     </li>
   </ul>
 </nav>

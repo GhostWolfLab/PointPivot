@@ -3,103 +3,203 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>{% block title %}OKX AI 交易{% endblock %}</title>
+  <title>{% block title %}合约AI量化系统{% endblock %}</title>
   <script>
     (function() {
-      const saved = localStorage.getItem('theme-mode');
-      document.documentElement.setAttribute('data-theme', saved || 'dark');
+      const savedTheme = localStorage.getItem('theme-mode');
+      document.documentElement.setAttribute('data-theme', savedTheme || 'dark');
+      // Restore the sidebar state before paint to avoid a layout flash.
+      if (localStorage.getItem('sidebar-collapsed') === '1') {
+        document.documentElement.classList.add('sidebar-collapsed');
+      }
     })();
   </script>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
-  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
-  <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
-  <link href="/static/app.css" rel="stylesheet">
+  <link rel="icon" href="/static/favicon.ico" sizes="any">
+  <link href="/static/vendor/bootstrap/bootstrap.min.css" rel="stylesheet">
+  <link href="/static/vendor/bootstrap/bootstrap-icons.min.css" rel="stylesheet">
+  <link href="/static/app.css?v=3" rel="stylesheet">
   {% block head %}{% endblock %}
 </head>
 <body>
-  <nav class="navbar navbar-expand-lg">
-    <div class="container-fluid">
-      <a class="navbar-brand" href="/"><i class="bi bi-robot"></i> PointPivot 交易系统</a>
-      <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navBar">
-        <span class="navbar-toggler-icon"></span>
-      </button>
-      <div class="collapse navbar-collapse" id="navBar">
-        <ul class="navbar-nav me-auto">
-          <li class="nav-item">
-            <a class="nav-link {% if active_page == 'strategies' %}active{% endif %}" href="/strategies">
-              <i class="bi bi-gear"></i> 策略管理
-            </a>
-          </li>
-          <li class="nav-item">
-            <a class="nav-link {% if active_page == 'logs' %}active{% endif %}" href="/logs">
-              <i class="bi bi-journal-text"></i> 运行日志
-            </a>
-          </li>
-          <li class="nav-item">
-            <a class="nav-link {% if active_page == 'positions' %}active{% endif %}" href="/positions">
-              <i class="bi bi-wallet2"></i> 持仓管理
-            </a>
-          </li>
-          <li class="nav-item">
-            <a class="nav-link {% if active_page == 'trades' %}active{% endif %}" href="/trades">
-              <i class="bi bi-arrow-left-right"></i> 交易记录
-            </a>
-          </li>
-          <li class="nav-item">
-            <a class="nav-link {% if active_page == 'prompt_templates' %}active{% endif %}" href="/prompt-templates">
-              <i class="bi bi-file-earmark-text"></i> 策略模板
-            </a>
-          </li>
-          <li class="nav-item">
-            <a class="nav-link {% if active_page == 'settings' %}active{% endif %}" href="/settings">
-              <i class="bi bi-sliders"></i> 系统配置
-            </a>
-          </li>
-        </ul>
-        <div class="d-flex align-items-center gap-2">
-          <button class="btn btn-outline-info btn-sm" id="themeToggleBtn" type="button" onclick="toggleTheme()">
-            <i class="bi bi-moon-stars"></i> 深色
-          </button>
-          <span class="small text-secondary">已登录: snowwolf</span>
-          <a class="btn btn-outline-light btn-sm" href="/logout">
-            <i class="bi bi-box-arrow-right"></i> 退出
-          </a>
-        </div>
-      </div>
+
+<aside class="app-sidebar" id="appSidebar">
+  <div class="sidebar-head">
+    <a class="sidebar-brand" href="/strategies" title="PointPivot 合约AI量化系统">
+      <span class="brand-mark"><i class="bi bi-robot"></i></span>
+      <span class="brand-text">PointPivot</span>
+    </a>
+    <button class="sidebar-collapse-btn" type="button" onclick="toggleSidebar()"
+            title="折叠 / 展开侧边栏" aria-label="折叠或展开侧边栏">
+      <i class="bi bi-chevron-double-left"></i>
+    </button>
+  </div>
+
+  <nav class="sidebar-nav">
+    <div class="sidebar-group">
+      <div class="sidebar-group-label">实盘交易</div>
+      <a class="sidebar-link {% if active_page == 'overview' %}active{% endif %}"
+         href="/overview" title="实盘总览">
+        <i class="bi bi-speedometer2"></i><span>实盘总览</span>
+      </a>
+      <a class="sidebar-link {% if active_page == 'strategies' and not is_demo %}active{% endif %}"
+         href="/strategies" title="策略管理">
+        <i class="bi bi-gear"></i><span>策略管理</span>
+      </a>
+      <a class="sidebar-link {% if active_page == 'positions' and not is_demo %}active{% endif %}"
+         href="/positions" title="持仓管理">
+        <i class="bi bi-wallet2"></i><span>持仓管理</span>
+      </a>
+      <a class="sidebar-link {% if active_page == 'trades' and not is_demo %}active{% endif %}"
+         href="/trades" title="交易记录">
+        <i class="bi bi-arrow-left-right"></i><span>交易记录</span>
+      </a>
+      <a class="sidebar-link {% if active_page == 'logs' and not is_demo %}active{% endif %}"
+         href="/logs" title="运行日志">
+        <i class="bi bi-journal-text"></i><span>运行日志</span>
+      </a>
+      <a class="sidebar-link {% if active_page == 'report' and not is_demo %}active{% endif %}"
+         href="/report" title="业绩报告">
+        <i class="bi bi-bar-chart-line"></i><span>业绩报告</span>
+      </a>
+      <a class="sidebar-link {% if active_page == 'risk' and not is_demo %}active{% endif %}"
+         href="/risk" title="风险控制">
+        <i class="bi bi-shield-exclamation"></i><span>风险控制</span>
+      </a>
+    </div>
+
+    <div class="sidebar-group">
+      <div class="sidebar-group-label">模拟盘</div>
+      <a class="sidebar-link {% if active_page == 'demo' %}active{% endif %}"
+         href="/demo" title="模拟盘总览">
+        <i class="bi bi-speedometer2"></i><span>模拟盘总览</span>
+      </a>
+      <a class="sidebar-link {% if active_page == 'strategies' and is_demo %}active{% endif %}"
+         href="/demo/strategies" title="模拟盘策略">
+        <i class="bi bi-gear-wide-connected"></i><span>模拟盘策略</span>
+      </a>
+      <a class="sidebar-link {% if active_page == 'positions' and is_demo %}active{% endif %}"
+         href="/demo/positions" title="模拟盘持仓">
+        <i class="bi bi-pie-chart"></i><span>模拟盘持仓</span>
+      </a>
+      <a class="sidebar-link {% if active_page == 'trades' and is_demo %}active{% endif %}"
+         href="/demo/trades" title="模拟盘成交">
+        <i class="bi bi-receipt"></i><span>模拟盘成交</span>
+      </a>
+      <a class="sidebar-link {% if active_page == 'logs' and is_demo %}active{% endif %}"
+         href="/demo/logs" title="模拟盘日志">
+        <i class="bi bi-list-check"></i><span>模拟盘日志</span>
+      </a>
+      <a class="sidebar-link {% if active_page == 'report' and is_demo %}active{% endif %}"
+         href="/demo/report" title="模拟盘业绩">
+        <i class="bi bi-bar-chart-line"></i><span>模拟盘业绩</span>
+      </a>
+      <a class="sidebar-link {% if active_page == 'risk' and is_demo %}active{% endif %}"
+         href="/demo/risk" title="模拟盘风控">
+        <i class="bi bi-shield-exclamation"></i><span>模拟盘风控</span>
+      </a>
+    </div>
+
+    <div class="sidebar-group">
+      <div class="sidebar-group-label">策略库</div>
+      <a class="sidebar-link {% if active_page == 'strategy_docs' %}active{% endif %}"
+         href="/strategy-docs" title="策略文档">
+        <i class="bi bi-file-earmark-text"></i><span>策略文档</span>
+      </a>
+      <a class="sidebar-link {% if active_page == 'backtest' %}active{% endif %}"
+         href="/backtest" title="策略回测">
+        <i class="bi bi-graph-up-arrow"></i><span>策略回测</span>
+      </a>
+    </div>
+
+    <div class="sidebar-group">
+      <div class="sidebar-group-label">系统</div>
+      <a class="sidebar-link {% if active_page == 'settings' %}active{% endif %}"
+         href="/settings" title="系统配置">
+        <i class="bi bi-sliders"></i><span>系统配置</span>
+      </a>
     </div>
   </nav>
 
-  <div class="container-fluid mt-3 mb-5">
+  <div class="sidebar-foot">
+    <div class="sidebar-user">
+      <i class="bi bi-person-circle"></i>
+      <span class="user-name" title="已登录">{{ request.session.get("user", "已登录") }}</span>
+    </div>
+    <a class="sidebar-link" href="/logout" title="退出登录">
+      <i class="bi bi-box-arrow-right"></i><span>退出</span>
+    </a>
+  </div>
+</aside>
+
+<div class="sidebar-backdrop" id="sidebarBackdrop" onclick="closeMobileSidebar()"></div>
+
+<header class="app-topbar">
+  <button class="btn btn-sm btn-outline-secondary d-lg-none" type="button"
+          onclick="openMobileSidebar()" aria-label="打开导航">
+    <i class="bi bi-list"></i>
+  </button>
+  <div class="topbar-title">{% block page_title %}{% endblock %}</div>
+  <div class="topbar-actions">
+    {% if is_demo %}
+      <span class="badge badge-demo"><i class="bi bi-beaker"></i> 模拟盘</span>
+    {% elif active_page in ['overview', 'strategies', 'positions', 'trades', 'logs', 'report', 'risk'] %}
+      <span class="badge badge-live"><i class="bi bi-broadcast"></i> 实盘</span>
+    {% endif %}
+    <button class="btn btn-theme btn-sm" type="button" id="themeToggle"
+            onclick="toggleTheme()" title="切换深浅色主题" aria-label="切换深浅色主题">
+      <i class="bi bi-moon-stars" id="themeIcon"></i>
+      <span id="themeLabel">深色</span>
+    </button>
+  </div>
+</header>
+
+<main class="app-main">
+  <div class="app-content">
     {% block content %}{% endblock %}
   </div>
+</main>
 
-  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
-  <script src="/static/app.js"></script>
-  <script>
-    function applyThemeLabel() {
-      const mode = document.documentElement.getAttribute('data-theme') || 'dark';
-      const btn = document.getElementById('themeToggleBtn');
-      if (!btn) return;
-      if (mode === 'light') {
-        btn.innerHTML = '<i class="bi bi-sun"></i> 亮色';
-      } else {
-        btn.innerHTML = '<i class="bi bi-moon-stars"></i> 深色';
-      }
-    }
+<script src="/static/vendor/bootstrap/bootstrap.bundle.min.js"></script>
+<script src="/static/app.js?v=3"></script>
+<script>
+  function applyThemeLabel() {
+    const mode = document.documentElement.getAttribute('data-theme') || 'dark';
+    const icon = document.getElementById('themeIcon');
+    const label = document.getElementById('themeLabel');
+    if (icon) icon.className = mode === 'light' ? 'bi bi-sun' : 'bi bi-moon-stars';
+    if (label) label.textContent = mode === 'light' ? '亮色' : '深色';
+  }
 
-    function toggleTheme() {
-      const html = document.documentElement;
-      const current = html.getAttribute('data-theme') || 'dark';
-      const next = current === 'dark' ? 'light' : 'dark';
-      html.setAttribute('data-theme', next);
-      localStorage.setItem('theme-mode', next);
-      applyThemeLabel();
-    }
-
+  function toggleTheme() {
+    const html = document.documentElement;
+    const next = (html.getAttribute('data-theme') || 'dark') === 'dark' ? 'light' : 'dark';
+    html.setAttribute('data-theme', next);
+    localStorage.setItem('theme-mode', next);
     applyThemeLabel();
-  </script>
-  {% block scripts %}{% endblock %}
+  }
+
+  function toggleSidebar() {
+    const html = document.documentElement;
+    const collapsed = html.classList.toggle('sidebar-collapsed');
+    localStorage.setItem('sidebar-collapsed', collapsed ? '1' : '0');
+  }
+
+  function openMobileSidebar() {
+    document.body.classList.add('sidebar-open');
+  }
+
+  function closeMobileSidebar() {
+    document.body.classList.remove('sidebar-open');
+  }
+
+  document.querySelectorAll('.sidebar-link').forEach(function (link) {
+    link.addEventListener('click', function () {
+      if (window.innerWidth < 992) closeMobileSidebar();
+    });
+  });
+
+  applyThemeLabel();
+</script>
+{% block scripts %}{% endblock %}
 </body>
 </html>

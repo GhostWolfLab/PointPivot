@@ -1,34 +1,47 @@
 {% extends "base.html" %}
-{% block title %}持仓管理 - OKX AI{% endblock %}
+{% block title %}{{ '模拟盘持仓' if is_demo else '持仓管理' }} - PointPivot{% endblock %}
+{% block page_title %}{{ '模拟盘 · 持仓管理' if is_demo else '实盘 · 持仓管理' }}{% endblock %}
 {% block head %}
-<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+<script src="/static/chart-lite.js?v=3"></script>
 {% endblock %}
 
 {% block content %}
-<div class="d-flex justify-content-between align-items-center mb-3">
-  <h4><i class="bi bi-wallet2"></i> 持仓管理
-    {% if is_simulated %}
-    <span class="badge bg-warning text-dark ms-2" title="当前为模拟盘，持仓来自 OKX 模拟账户">🧪 模拟盘</span>
-    {% else %}
-    <span class="badge bg-danger ms-2" title="当前为实盘，持仓来自真实账户">🔴 实盘</span>
-    {% endif %}
-  </h4>
+<div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+  <div>
+    <h4 class="mb-1">
+      <i class="bi bi-wallet2"></i> {{ '模拟盘持仓' if is_demo else '持仓管理' }}
+      <span class="badge {{ 'badge-demo' if is_demo else 'badge-live' }} ms-2">
+        {{ '模拟盘' if is_demo else '实盘' }}
+      </span>
+    </h4>
+    <p class="text-muted small mb-0">
+      当前权益 <strong>{{ '%.2f'|format(latest_equity) }}</strong> USDT ·
+      未实现盈亏
+      <strong class="{{ 'text-success' if total_unrealized >= 0 else 'text-danger' }}">
+        {{ '%+.2f'|format(total_unrealized) }}
+      </strong> USDT ·
+      占用保证金 <strong>{{ '%.2f'|format(total_margin) }}</strong> USDT
+    </p>
+  </div>
   <button class="btn btn-outline-primary btn-sm" id="syncBtn" onclick="syncPositions(this)">
     <i class="bi bi-arrow-repeat"></i> 同步持仓
   </button>
 </div>
 
 {% if not positions %}
-<div class="text-center py-5 text-muted">
-  <i class="bi bi-inbox" style="font-size:3rem"></i>
-  <p class="mt-2">当前无持仓</p>
+<div class="card">
+  <div class="card-body text-center py-5 text-muted">
+    <i class="bi bi-inbox" style="font-size:3rem"></i>
+    <p class="mt-3 mb-0">当前无持仓</p>
+  </div>
 </div>
 {% else %}
 <div class="table-responsive">
-  <table class="table table-hover">
+  <table class="table table-hover align-middle">
     <thead class="table-dark">
       <tr>
         <th>交易对</th>
+        <th>交易所</th>
         <th>方向</th>
         <th>数量</th>
         <th>均价</th>
@@ -38,30 +51,34 @@
         <th>止盈</th>
         <th>止损</th>
         <th>所属策略</th>
-        <th>操作</th>
+        <th class="text-end">操作</th>
       </tr>
     </thead>
     <tbody id="positionsTbody">
       {% for p in positions %}
-      <tr data-pos-key="{{ p.symbol }}|{{ p.side }}" data-strategy-id="{{ p.strategy_id or '' }}">
+      <tr data-pos-key="{{ p.exchange or 'okx' }}|{{ p.symbol }}|{{ p.side }}" data-strategy-id="{{ p.strategy_id or '' }}">
         <td><strong>{{ p.symbol }}</strong></td>
+        <td><span class="badge bg-dark">{{ (p.exchange or 'okx')|upper }}</span></td>
         <td><span class="badge {{ 'bg-success' if p.side == 'long' else 'bg-danger' }}">{{ '多' if p.side == 'long' else '空' }}</span></td>
         <td class="js-size">{{ p.size }}</td>
-        <td class="js-avg">{{ p.avg_price }}</td>
+        <td class="js-avg">{{ fmt_price(p.avg_price) }}</td>
         <td class="js-lev">{{ p.leverage }}x</td>
         <td class="js-upnl {{ 'text-success' if p.unrealized_pnl >= 0 else 'text-danger' }}">
           {{ '+' if p.unrealized_pnl >= 0 else '' }}{{ '%.4f'|format(p.unrealized_pnl) }}
         </td>
         <td class="js-margin">{{ '%.2f'|format(p.margin) }}</td>
-        <td class="js-tp">{{ p.tp_price if p.tp_price is not none else '-' }}</td>
-        <td class="js-sl">{{ p.sl_price if p.sl_price is not none else '-' }}</td>
+        <td class="js-tp">{{ fmt_price(p.tp_price) }}</td>
+        <td class="js-sl">{{ fmt_price(p.sl_price) }}</td>
         <td class="js-strategy">
           {% if p.strategy_id %}
           <span class="badge bg-info">{{ strategy_names.get(p.strategy_id, '#' ~ p.strategy_id) }}</span>
-          {% else %}-{% endif %}
+          {% else %}<span class="badge bg-secondary">交易所同步</span>{% endif %}
         </td>
-        <td>
-          <button class="btn btn-outline-danger btn-sm" onclick="closePos('{{ p.symbol }}', '{{ p.side }}', this)">
+        <td class="text-end">
+          <button class="btn btn-outline-danger btn-sm"
+                  data-symbol="{{ p.symbol }}" data-side="{{ p.side }}"
+                  data-exchange="{{ p.exchange or 'okx' }}"
+                  onclick="closePos(this)">
             <i class="bi bi-x-circle"></i> 平仓
           </button>
         </td>
@@ -72,12 +89,11 @@
 </div>
 {% endif %}
 
-<!-- Equity Chart -->
 <div class="card mt-4">
-  <div class="card-header"><i class="bi bi-graph-up"></i> 账户净值曲线</div>
+  <div class="card-header"><i class="bi bi-graph-up"></i> {{ '模拟盘' if is_demo else '实盘' }}净值曲线</div>
   <div class="card-body">
     {% if not equity_data %}
-    <div class="text-center text-muted py-3">暂无净值数据</div>
+    <div class="text-center text-muted py-3">暂无净值数据，系统每 5 分钟记录一次账户权益</div>
     {% else %}
     <canvas id="equityChart" height="100"></canvas>
     {% endif %}
@@ -87,6 +103,7 @@
 
 {% block scripts %}
 <script>
+const ACCOUNT = {{ account|tojson }};
 const strategyNames = {{ strategy_names|tojson }};
 
 function fmtNum(v, digits = 4) {
@@ -94,32 +111,43 @@ function fmtNum(v, digits = 4) {
   return n.toFixed(digits);
 }
 
+function fmtPrice(v) {
+  if (v === null || v === undefined || v === '') return '-';
+  const n = Number(v);
+  if (!isFinite(n)) return String(v);
+  if (n === 0) return '0';
+  const a = Math.abs(n);
+  const digits = a >= 1000 ? 2 : a >= 1 ? 4 : a >= 0.01 ? 6 : 8;
+  let text = n.toFixed(digits);
+  if (text.indexOf('.') >= 0) text = text.replace(/0+$/, '').replace(/\.$/, '');
+  return text;
+}
+
 function renderStrategyBadge(strategyId) {
-  if (!strategyId) return '-';
+  if (!strategyId) return '<span class="badge bg-secondary">交易所同步</span>';
   const name = strategyNames[String(strategyId)] || strategyNames[strategyId] || ('#' + strategyId);
   return `<span class="badge bg-info">${name}</span>`;
 }
 
 function updatePositionsTable(rows) {
   const tbody = document.getElementById('positionsTbody');
-  if (!tbody) return;
-
-  const map = new Map();
-  rows.forEach(p => map.set(`${p.symbol}|${p.side}`, p));
-
-  let structureChanged = false;
-  const domRows = Array.from(tbody.querySelectorAll('tr[data-pos-key]'));
-  if (domRows.length !== rows.length) {
-    structureChanged = true;
+  if (!tbody) {
+    // The empty-state markup has no tbody. If a sync just discovered open
+    // positions (or a strategy opened one in the background), reload so the
+    // table is rendered instead of silently staying on "当前无持仓".
+    if (rows && rows.length > 0) location.reload();
+    return;
   }
 
+  const map = new Map();
+  rows.forEach(p => map.set(`${p.exchange || 'okx'}|${p.symbol}|${p.side}`, p));
+
+  const domRows = Array.from(tbody.querySelectorAll('tr[data-pos-key]'));
+  if (domRows.length !== rows.length) { location.reload(); return; }
+
   for (const tr of domRows) {
-    const key = tr.dataset.posKey;
-    const p = map.get(key);
-    if (!p) {
-      structureChanged = true;
-      break;
-    }
+    const p = map.get(tr.dataset.posKey);
+    if (!p) { location.reload(); return; }
 
     const upnl = Number(p.unrealized_pnl || 0);
     const upnlCell = tr.querySelector('.js-upnl');
@@ -128,56 +156,63 @@ function updatePositionsTable(rows) {
     upnlCell.classList.toggle('text-danger', upnl < 0);
 
     tr.querySelector('.js-size').textContent = fmtNum(p.size, 4).replace(/\.0+$/, '');
-    tr.querySelector('.js-avg').textContent = fmtNum(p.avg_price, 2);
+    tr.querySelector('.js-avg').textContent = fmtPrice(p.avg_price);
     tr.querySelector('.js-lev').textContent = `${Number(p.leverage || 1)}x`;
     tr.querySelector('.js-margin').textContent = fmtNum(p.margin, 2);
-    tr.querySelector('.js-tp').textContent = p.tp_price == null ? '-' : fmtNum(p.tp_price, 2);
-    tr.querySelector('.js-sl').textContent = p.sl_price == null ? '-' : fmtNum(p.sl_price, 2);
+    tr.querySelector('.js-tp').textContent = fmtPrice(p.tp_price);
+    tr.querySelector('.js-sl').textContent = fmtPrice(p.sl_price);
     tr.querySelector('.js-strategy').innerHTML = renderStrategyBadge(p.strategy_id);
-  }
-
-  if (structureChanged) {
-    location.reload();
   }
 }
 
 async function refreshPositionsLive() {
   try {
-    const rows = await api('GET', '/positions/live');
+    // Periodic UI refresh reads the local snapshot (cheap). Exchange sync is
+    // triggered by the "同步持仓" button and the backend scheduler instead of
+    // every few seconds from the browser.
+    const rows = await api('GET', `/positions?account=${ACCOUNT}`);
     updatePositionsTable(rows || []);
   } catch (_) {
-    // keep UI silent on periodic refresh errors
+    /* silent: periodic refresh should not spam toasts */
   }
 }
 
 async function syncPositions(btn) {
   setLoading(btn, true);
   try {
-    await api('POST', '/positions/sync');
-    showToast('持仓同步完成');
+    const data = await api('POST', `/positions/sync?account=${ACCOUNT}`);
+    showToast(data.message || '持仓同步完成');
     await refreshPositionsLive();
   } catch (e) {
     showToast('同步失败: ' + e.message, 'error');
+  } finally {
+    setLoading(btn, false);
   }
-  setLoading(btn, false);
 }
 
-async function closePos(symbol, side, btn) {
+async function closePos(btn) {
+  const symbol = btn.dataset.symbol;
+  const side = btn.dataset.side;
+  const exchange = btn.dataset.exchange || 'okx';
   const label = side === 'long' ? '多' : '空';
-  if (!confirm(`确认平仓 ${symbol} ${label}单？`)) return;
+  if (!confirm(`确认平仓 ${exchange.toUpperCase()} ${symbol} ${label}单？`)) return;
   setLoading(btn, true);
   try {
-    const data = await api('POST', '/positions/close', { symbol, side });
+    const data = await api('POST', '/positions/close',
+      { symbol, side, account: ACCOUNT, exchange });
     showToast(data.message);
-    await refreshPositionsLive();
-    setTimeout(() => location.reload(), 400);
-  } catch (e) { showToast('平仓失败: ' + e.message, 'error'); }
-  setLoading(btn, false);
+    if (data.warning) showToast(data.warning, 'warning');
+    setTimeout(() => location.reload(), 500);
+  } catch (e) {
+    showToast('平仓失败: ' + e.message, 'error');
+    setLoading(btn, false);
+  }
 }
 
-setInterval(refreshPositionsLive, 5000);
+setInterval(() => {
+  if (!document.hidden) refreshPositionsLive();
+}, 10000);
 
-// Equity chart
 {% if equity_data %}
 (function() {
   const raw = {{ equity_json|safe }};
@@ -194,18 +229,13 @@ setInterval(refreshPositionsLive, 5000);
     const b = parseInt(v.slice(4, 6), 16);
     return `rgba(${r},${g},${b},${alpha})`;
   }
-  const labels = raw.map(e => {
-    const d = new Date(e.timestamp);
-    return (d.getMonth()+1).toString().padStart(2,'0') + '-' + d.getDate().toString().padStart(2,'0') + ' ' + d.getHours().toString().padStart(2,'0') + ':' + d.getMinutes().toString().padStart(2,'0');
-  });
-  const values = raw.map(e => e.total_equity);
   new Chart(document.getElementById('equityChart'), {
     type: 'line',
     data: {
-      labels,
+      labels: raw.map(e => e.timestamp),
       datasets: [{
         label: '总权益 (USDT)',
-        data: values,
+        data: raw.map(e => e.total_equity),
         borderColor: chartLine,
         backgroundColor: hexToRgba(chartLine2, 0.12),
         fill: true, tension: 0.3, pointRadius: 1,
@@ -214,20 +244,11 @@ setInterval(refreshPositionsLive, 5000);
     options: {
       responsive: true,
       plugins: {
-        legend: {
-          display: true,
-          labels: { color: textColor }
-        }
+        legend: { display: true, labels: { color: textColor } }
       },
       scales: {
-        x: {
-          ticks: { maxTicksLimit: 12, color: textColor },
-          grid: { color: chartGrid }
-        },
-        y: {
-          ticks: { color: textColor },
-          grid: { color: chartGrid }
-        }
+        x: { ticks: { maxTicksLimit: 12, color: textColor }, grid: { color: chartGrid } },
+        y: { ticks: { color: textColor }, grid: { color: chartGrid } }
       },
     },
   });

@@ -1,0 +1,274 @@
+{% extends "base.html" %}
+{% block title %}{{ '模拟盘总览' if is_demo else '实盘总览' }} - PointPivot{% endblock %}
+{% block page_title %}{{ '模拟盘 · 总览' if is_demo else '实盘 · 总览' }}{% endblock %}
+{% block head %}
+<script src="/static/chart-lite.js?v=3"></script>
+{% endblock %}
+
+{% block content %}
+{% set base = '/demo' if is_demo else '' %}
+<div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+  <div>
+    <h4 class="mb-1">
+      <i class="bi {{ 'bi-beaker' if is_demo else 'bi-speedometer2' }}"></i>
+      {{ '模拟盘总览' if is_demo else '实盘总览' }}
+      <span class="badge {{ 'badge-demo' if is_demo else 'badge-live' }} ms-2">
+        {{ '模拟账户' if is_demo else '实盘账户' }}
+      </span>
+    </h4>
+    <p class="text-muted small mb-0">
+      {% if is_demo %}
+        模拟盘与实盘账户完全隔离，可同时运行；所有数据仅来自模拟交易账户。
+      {% else %}
+        汇总实盘账户的权益、持仓与近期活动；实盘策略会真实下单，请留意风险敞口。
+      {% endif %}
+    </p>
+  </div>
+  <div class="d-flex gap-2">
+    <a href="{{ base }}/strategies" class="btn btn-outline-secondary btn-sm">
+      <i class="bi bi-gear-wide-connected"></i> 策略
+    </a>
+    <a href="{{ base }}/positions" class="btn btn-outline-secondary btn-sm">
+      <i class="bi bi-pie-chart"></i> 持仓
+    </a>
+    <a href="{{ base }}/trades" class="btn btn-outline-secondary btn-sm">
+      <i class="bi bi-receipt"></i> 成交
+    </a>
+    <a href="{{ base }}/report" class="btn btn-outline-secondary btn-sm">
+      <i class="bi bi-bar-chart-line"></i> 业绩
+    </a>
+  </div>
+</div>
+
+<div class="row g-3 mb-3">
+  <div class="col-6 col-lg-3">
+    <div class="card h-100">
+      <div class="card-body">
+        <small class="text-muted d-block">账户权益</small>
+        <h4 class="mb-1">{{ '%.2f'|format(latest_equity) }}</h4>
+        <small class="text-muted">USDT</small>
+      </div>
+    </div>
+  </div>
+  <div class="col-6 col-lg-3">
+    <div class="card h-100">
+      <div class="card-body">
+        <small class="text-muted d-block">持仓未实现盈亏</small>
+        {% set upnl = total_unrealized %}
+        <h4 class="mb-1 {{ 'text-success' if upnl >= 0 else 'text-danger' }}">
+          {{ '%+.2f'|format(upnl) }}
+        </h4>
+        <small class="text-muted">{{ positions|length }} 个持仓 · 保证金 {{ '%.2f'|format(total_margin) }}</small>
+      </div>
+    </div>
+  </div>
+  <div class="col-6 col-lg-3">
+    <div class="card h-100">
+      <div class="card-body">
+        <small class="text-muted d-block">累计实现盈亏</small>
+        <h4 class="mb-1 {{ 'text-success' if realized_pnl >= 0 else 'text-danger' }}">
+          {{ '%+.2f'|format(realized_pnl) }}
+        </h4>
+        <small class="text-muted">{{ closed_count }} 次平仓</small>
+      </div>
+    </div>
+  </div>
+  <div class="col-6 col-lg-3">
+    <div class="card h-100">
+      <div class="card-body">
+        <small class="text-muted d-block">胜率</small>
+        <h4 class="mb-1">{{ '%.1f'|format(win_rate) }}%</h4>
+        <small class="text-muted">{{ running_count }} / {{ strategies|length }} 个策略运行中</small>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="row g-3">
+  <div class="col-xl-8">
+    <div class="card h-100">
+      <div class="card-header"><i class="bi bi-graph-up"></i> {{ '模拟盘净值曲线' if is_demo else '实盘净值曲线' }}</div>
+      <div class="card-body">
+        {% if not equity_data %}
+        <div class="text-center text-muted py-4">
+          暂无净值数据，系统每 5 分钟记录一次
+        </div>
+        {% else %}
+        <canvas id="equityChart" height="110"></canvas>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+
+  <div class="col-xl-4">
+    <div class="card h-100">
+      <div class="card-header d-flex justify-content-between align-items-center">
+        <span><i class="bi bi-pie-chart"></i> 当前持仓</span>
+        <a href="{{ base }}/positions" class="small">全部</a>
+      </div>
+      <div class="card-body p-0">
+        {% if not positions %}
+        <div class="text-center text-muted py-4">暂无持仓</div>
+        {% else %}
+        <div class="table-responsive">
+          <table class="table table-sm table-hover mb-0">
+            <thead class="table-dark">
+              <tr>
+                <th>合约</th>
+                <th>方向</th>
+                <th class="text-end">盈亏</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for p in positions %}
+              <tr>
+                <td><small>{{ p.symbol }}</small></td>
+                <td>
+                  <span class="badge {{ 'bg-success' if p.side == 'long' else 'bg-danger' }}">
+                    {{ '多' if p.side == 'long' else '空' }}
+                  </span>
+                </td>
+                <td class="text-end {{ 'text-success' if p.unrealized_pnl >= 0 else 'text-danger' }}">
+                  <small>{{ '%+.2f'|format(p.unrealized_pnl) }}</small>
+                </td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+
+  <div class="col-xl-6">
+    <div class="card h-100">
+      <div class="card-header d-flex justify-content-between align-items-center">
+        <span><i class="bi bi-receipt"></i> 最近成交</span>
+        <a href="{{ base }}/trades" class="small">全部</a>
+      </div>
+      <div class="card-body p-0">
+        {% if not trades %}
+        <div class="text-center text-muted py-4">暂无成交</div>
+        {% else %}
+        <div class="table-responsive">
+          <table class="table table-sm table-hover mb-0">
+            <thead class="table-dark">
+              <tr>
+                <th>时间</th>
+                <th>合约</th>
+                <th>操作</th>
+                <th class="text-end">盈亏</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for t in trades %}
+              <tr>
+                <td><small class="text-muted">{{ fmt_bj_time(t.created_at, '%m-%d %H:%M') }}</small></td>
+                <td><small>{{ t.symbol }}</small></td>
+                <td>
+                  <span class="badge {{ 'bg-primary' if t.action == 'open' else 'bg-warning text-dark' }}">
+                    {{ '开' if t.action == 'open' else '平' }}
+                  </span>
+                </td>
+                <td class="text-end {{ 'text-success' if (t.pnl or 0) >= 0 else 'text-danger' }}">
+                  <small>{{ '%+.4f'|format(t.pnl) if t.pnl is not none else '-' }}</small>
+                </td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+
+  <div class="col-xl-6">
+    <div class="card h-100">
+      <div class="card-header d-flex justify-content-between align-items-center">
+        <span><i class="bi bi-journal-text"></i> 最近决策</span>
+        <a href="{{ base }}/logs" class="small">全部</a>
+      </div>
+      <div class="card-body p-0">
+        {% if not logs %}
+        <div class="text-center text-muted py-4">暂无日志</div>
+        {% else %}
+        <div class="table-responsive">
+          <table class="table table-sm table-hover mb-0">
+            <thead class="table-dark">
+              <tr>
+                <th>时间</th>
+                <th>合约</th>
+                <th>决策</th>
+                <th class="text-end">置信度</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for log in logs %}
+              <tr>
+                <td><small class="text-muted">{{ fmt_bj_time(log.created_at, '%m-%d %H:%M') }}</small></td>
+                <td><small>{{ log.symbol }}</small></td>
+                <td>
+                  <span class="{{ action_badge_class(log.parsed_action) }}">
+                    {{ action_label(log.parsed_action) }}
+                  </span>
+                </td>
+                <td class="text-end"><small>{{ log.parsed_confidence or 0 }}%</small></td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+{% if equity_data %}
+(function() {
+  const raw = {{ equity_json|safe }};
+  const css = getComputedStyle(document.documentElement);
+  const chartLine = (css.getPropertyValue('--chart-line') || '#00d4ff').trim();
+  const chartLine2 = (css.getPropertyValue('--chart-line-2') || '#ff9f43').trim();
+  const chartGrid = (css.getPropertyValue('--chart-grid') || '#2a2f3f').trim();
+  const textColor = (css.getPropertyValue('--text-1') || '#c9d7f2').trim();
+
+  function hexToRgba(hex, alpha) {
+    const v = hex.replace('#', '').trim();
+    if (v.length !== 6) return `rgba(255,159,67,${alpha})`;
+    const r = parseInt(v.slice(0, 2), 16);
+    const g = parseInt(v.slice(2, 4), 16);
+    const b = parseInt(v.slice(4, 6), 16);
+    return `rgba(${r},${g},${b},${alpha})`;
+  }
+
+  new Chart(document.getElementById('equityChart'), {
+    type: 'line',
+    data: {
+      labels: raw.map(e => e.timestamp),
+      datasets: [{
+        label: '{{ "模拟盘" if is_demo else "实盘" }}权益 (USDT)',
+        data: raw.map(e => e.total_equity),
+        borderColor: chartLine,
+        backgroundColor: hexToRgba(chartLine2, 0.12),
+        fill: true, tension: 0.3, pointRadius: 1,
+      }],
+    },
+    options: {
+      responsive: true,
+      plugins: { legend: { labels: { color: textColor } } },
+      scales: {
+        x: { ticks: { maxTicksLimit: 12, color: textColor }, grid: { color: chartGrid } },
+        y: { ticks: { color: textColor }, grid: { color: chartGrid } },
+      },
+    },
+  });
+})();
+{% endif %}
+</script>
+{% endblock %}

@@ -1,53 +1,99 @@
 {% extends "base.html" %}
-{% block title %}{{ '新建策略' if is_new else '编辑策略' }} - OKX AI{% endblock %}
+{% block title %}{{ '新建策略' if is_new else '编辑策略' }} - PointPivot{% endblock %}
+{% block page_title %}{{ '模拟盘 · 新建策略' if is_demo and is_new else ('模拟盘 · 编辑策略' if is_demo else ('新建策略' if is_new else '编辑策略')) }}{% endblock %}
 
 {% block content %}
-<div class="d-flex justify-content-between align-items-center mb-3">
-  <h4>{{ '新建策略' if is_new else '编辑策略: ' + strategy.name }}</h4>
-  <a href="/strategies" class="btn btn-outline-secondary btn-sm"><i class="bi bi-arrow-left"></i> 返回</a>
+{% set back_url = '/demo/strategies' if is_demo else '/strategies' %}
+
+<div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+  <div>
+    <h4 class="mb-1">
+      {{ '新建策略' if is_new else '编辑策略：' + strategy.name }}
+      <span class="badge {{ 'badge-demo' if is_demo else 'badge-live' }} ms-2">
+        {{ '模拟盘' if is_demo else '实盘' }}
+      </span>
+    </h4>
+    {% if not is_new and strategy.doc_path %}
+    <p class="text-muted small mb-0">
+      <i class="bi bi-file-earmark-text"></i> 文档：<code>{{ strategy.doc_path }}</code>
+      · 保存后写回 Markdown 文件
+    </p>
+    {% endif %}
+  </div>
+  <div class="d-flex gap-2">
+    <a href="/strategy-docs" class="btn btn-outline-secondary btn-sm">
+      <i class="bi bi-collection"></i> 策略库
+    </a>
+    <a href="{{ back_url }}" class="btn btn-outline-secondary btn-sm">
+      <i class="bi bi-arrow-left"></i> 返回
+    </a>
+  </div>
 </div>
 
 <div class="card">
   <div class="card-body">
     <form id="strategyForm" onsubmit="return saveStrategy(event)">
-      <!-- 基本信息 -->
+
+      <h6 class="border-bottom pb-2 mb-3"><i class="bi bi-info-circle"></i> 基本信息</h6>
+      <div class="row g-3 mb-3">
+        <div class="col-md-4">
+          <label class="form-label">策略名称 *</label>
+          <input name="name" class="form-control" required
+                 value="{{ strategy.name if not is_new else '' }}"
+                 placeholder="例如：布林带反转做空">
+        </div>
+        <div class="col-md-2">
+          <label class="form-label">执行间隔</label>
+          <div class="input-group">
+            <input name="interval_minutes" type="number" class="form-control" min="1" max="1440"
+                   value="{{ strategy.interval_minutes if not is_new else 15 }}">
+            <span class="input-group-text">分</span>
+          </div>
+        </div>
+        <div class="col-md-2">
+          <label class="form-label">K 线周期</label>
+          <select name="timeframe" class="form-select">
+            {% set tf_cur = (strategy.timeframe if not is_new else '15m')|lower %}
+            {% for tf in ['1m','3m','5m','15m','30m','1h','2h','4h','6h','12h','1d'] %}
+            <option value="{{ tf }}" {{ 'selected' if tf_cur == tf else '' }}>{{ tf }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="col-md-2">
+          <label class="form-label">运行账户</label>
+          <select name="account" class="form-select">
+            {% set acct = strategy.account if not is_new else account %}
+            <option value="demo" {{ 'selected' if acct != 'live' else '' }}>模拟盘</option>
+            <option value="live" {{ 'selected' if acct == 'live' else '' }}>实盘</option>
+          </select>
+        </div>
+        <div class="col-md-2">
+          <label class="form-label">交易所</label>
+          <select name="exchange" class="form-select">
+            {% set exch_cur = (strategy.exchange if not is_new else 'okx')|lower %}
+            <option value="okx" {{ 'selected' if exch_cur != 'binance' and exch_cur != 'bybit' else '' }}>OKX</option>
+            <option value="binance" {{ 'selected' if exch_cur == 'binance' else '' }}>Binance 合约</option>
+            <option value="bybit" {{ 'selected' if exch_cur == 'bybit' else '' }}>Bybit 合约</option>
+          </select>
+        </div>
+      </div>
       <div class="row mb-3">
         <div class="col-md-6">
-          <label class="form-label">策略名称 *</label>
-          <input name="name" class="form-control" required value="{{ strategy.name if not is_new else '' }}">
-        </div>
-        <div class="col-md-3">
-          <label class="form-label">运行周期 (分钟)</label>
-          <input name="interval_minutes" type="number" class="form-control" min="1" max="1440"
-                 value="{{ strategy.interval_minutes if not is_new else 15 }}">
-        </div>
-        <div class="col-md-3">
-          <label class="form-label">状态</label>
-          <div class="form-check form-switch mt-2">
+          <div class="form-check form-switch">
             <input name="enabled" type="checkbox" class="form-check-input" id="enabledSwitch"
                    {{ 'checked' if not is_new and strategy.enabled else '' }}>
-            <label class="form-check-label" for="enabledSwitch">启用</label>
+            <label class="form-check-label" for="enabledSwitch">
+              保存后启用（启用后会按间隔自动运行）
+            </label>
           </div>
         </div>
       </div>
 
       <!-- 决策模式 -->
-      <div class="alert mb-3 py-2" id="modeAlert"
-           style="background:{{ '#0d3349' if not is_new and not strategy.use_ai else '#1a3a2a' }};border:1px solid {{ '#0dcaf0' if not is_new and not strategy.use_ai else '#198754' }}">
-        <div class="d-flex align-items-center justify-content-between">
-          <div>
-            <span id="modeLabelText">
-              {% if not is_new and not strategy.use_ai %}
-              <i class="bi bi-lightning-fill text-info"></i>
-              <strong class="text-info">纯规则模式</strong>
-              <span class="text-muted ms-2">— 不调用 AI，基于布林带位置 + RSI 自动网格式决策</span>
-              {% else %}
-              <i class="bi bi-robot text-success"></i>
-              <strong class="text-success">AI 智能模式</strong>
-              <span class="text-muted ms-2">— 每轮调用 AI 进行交易决策</span>
-              {% endif %}
-            </span>
-          </div>
+      <h6 class="border-bottom pb-2 mb-3"><i class="bi bi-cpu"></i> 决策模式</h6>
+      <div class="alert mb-3 py-2 mode-alert" id="modeAlert">
+        <div class="d-flex align-items-center justify-content-between flex-wrap gap-2">
+          <div id="modeLabelText"></div>
           <div class="form-check form-switch mb-0">
             <input type="checkbox" class="form-check-input" id="useAiSwitch"
                    {{ 'checked' if is_new or strategy.use_ai else '' }}
@@ -56,54 +102,61 @@
           </div>
         </div>
       </div>
+
       <div id="aiConfigSection">
-      <h6 class="border-bottom pb-2 mb-3"><i class="bi bi-cpu"></i> AI 模型配置 (留空使用全局配置)</h6>
-      <div class="row mb-3">
-        <div class="col-md-3">
-          <label class="form-label">AI 提供商</label>
-          <select name="ai_provider" class="form-select" id="aiProvider">
-            <option value="">使用全局默认</option>
-            <option value="deepseek" {{ 'selected' if not is_new and strategy.ai_provider == 'deepseek' else '' }}>DeepSeek</option>
-            <option value="qwen" {{ 'selected' if not is_new and strategy.ai_provider == 'qwen' else '' }}>Qwen (通义千问)</option>
-            <option value="local" {{ 'selected' if not is_new and strategy.ai_provider == 'local' else '' }}>本地模型 (Ollama/vLLM/LocalAI)</option>
-            <option value="other" {{ 'selected' if not is_new and strategy.ai_provider == 'other' else '' }}>其他</option>
-          </select>
+        <div class="row g-3 mb-3">
+          <div class="col-md-3">
+            <label class="form-label">AI 提供商</label>
+            <select name="ai_provider" class="form-select">
+              <option value="">使用全局默认</option>
+              {% set prov = strategy.ai_provider if not is_new else '' %}
+              <option value="deepseek" {{ 'selected' if prov == 'deepseek' else '' }}>DeepSeek</option>
+              <option value="qwen" {{ 'selected' if prov == 'qwen' else '' }}>Qwen (通义千问)</option>
+              <option value="local" {{ 'selected' if prov == 'local' else '' }}>本地模型 (Ollama/vLLM)</option>
+              <option value="other" {{ 'selected' if prov == 'other' else '' }}>其他</option>
+            </select>
+          </div>
+          <div class="col-md-3">
+            <label class="form-label">模型名称</label>
+            <input name="ai_model" class="form-control" placeholder="如 deepseek-chat"
+                   value="{{ strategy.ai_model if not is_new else '' }}">
+          </div>
+          <div class="col-md-3">
+            <label class="form-label">API Base URL</label>
+            <input name="ai_base_url" class="form-control" placeholder="如 https://api.deepseek.com/v1"
+                   value="{{ strategy.ai_base_url if not is_new else '' }}">
+          </div>
+          <div class="col-md-3">
+            <label class="form-label">API Key</label>
+            <input name="ai_api_key" type="password" class="form-control"
+                   placeholder="{{ '••••(已设置，留空不变)' if not is_new and strategy.has_api_key else '留空使用全局Key' }}">
+            <div class="form-text">Key 存在数据库，不写入策略文档</div>
+          </div>
         </div>
-        <div class="col-md-3">
-          <label class="form-label">模型名称</label>
-          <input name="ai_model" class="form-control" placeholder="如 deepseek-chat"
-                 value="{{ strategy.ai_model if not is_new else '' }}">
-        </div>
-        <div class="col-md-3">
-          <label class="form-label">API Base URL</label>
-          <input name="ai_base_url" class="form-control" placeholder="如 https://api.deepseek.com/v1"
-                 value="{{ strategy.ai_base_url if not is_new else '' }}">
-        </div>
-        <div class="col-md-3">
-          <label class="form-label">API Key</label>
-          <input name="ai_api_key" type="password" class="form-control"
-                 placeholder="{{ '••••(已设置，留空不变)' if not is_new and strategy.has_api_key else '留空使用全局Key' }}">
-        </div>
-      </div>      </div><!-- /aiConfigSection -->
+      </div>
+
       <!-- 交易对 -->
       <h6 class="border-bottom pb-2 mb-3"><i class="bi bi-currency-exchange"></i> 交易对</h6>
       <div class="mb-3">
         <div class="d-flex gap-2 mb-2">
-          <input id="newSymbol" class="form-control" placeholder="输入交易对，如 BTC-USDT-SWAP" onkeydown="if(event.key==='Enter'){event.preventDefault();addSymbol()}">
-          <button type="button" class="btn btn-outline-primary" onclick="addSymbol()">添加</button>
+          <input id="newSymbol" class="form-control" placeholder="输入交易对，如 BTC-USDT-SWAP"
+                 onkeydown="if(event.key==='Enter'){event.preventDefault();addSymbol()}">
+          <button type="button" class="btn btn-outline-primary text-nowrap" onclick="addSymbol()">添加</button>
         </div>
         <div id="symbolTags">
           {% if not is_new %}
             {% for sym in strategy.symbols %}
             <span class="badge bg-info me-1 mb-1" style="font-size:0.9rem">
               {{ sym }}
-              <button type="button" class="btn-close btn-close-white ms-1" style="font-size:0.6rem" onclick="removeSymbol(this)"></button>
+              <button type="button" class="btn-close btn-close-white ms-1" style="font-size:0.6rem"
+                      onclick="removeSymbol(this)"></button>
             </span>
             {% endfor %}
           {% endif %}
         </div>
-        <div id="symbolEmpty" class="text-muted" {% if not is_new and strategy.symbols %}style="display:none"{% endif %}>
-          请添加至少一个交易对
+        <div id="symbolEmpty" class="text-muted small"
+             {% if not is_new and strategy.symbols %}style="display:none"{% endif %}>
+          留空则仅使用涨幅榜扫描结果
         </div>
       </div>
 
@@ -115,47 +168,46 @@
                  {{ 'checked' if not is_new and strategy.scan_enabled else '' }}
                  onchange="toggleScanConfig()">
           <label class="form-check-label" for="scanEnabled">
-            启用涨幅榜扫描（自动从 OKX 涨幅榜选币交易，适合山寨币做空策略）
+            启用涨幅榜扫描（每轮从所选交易所涨幅榜选币，适合山寨币做空策略）
           </label>
         </div>
-        <div id="scanConfigPanel" style="{{ '' if not is_new and strategy.scan_enabled else 'display:none' }}">
-          <div class="alert alert-info py-2 mb-2" style="font-size:0.85rem">
-            <i class="bi bi-info-circle"></i> 开启后，每次运行策略时会自动扫描 USDT 永续合约涨幅榜，选取涨幅最大的币种进行分析。
-            上方手动添加的交易对仍然会被包含。BTC/ETH 默认排除。
-          </div>
-          <div class="row">
-            <div class="col-md-3 mb-2">
-              <label class="form-label">扫描前 N 个币</label>
+        <div id="scanConfigPanel"
+             style="{{ '' if not is_new and strategy.scan_enabled else 'display:none' }}">
+          <div class="row g-2">
+            <div class="col-md-3">
+              <label class="form-label small">扫描前 N 个币</label>
               <input name="scan_top_n" type="number" class="form-control" min="1" max="50"
                      value="{{ strategy.scan_top_n if not is_new and strategy.scan_top_n else 5 }}">
             </div>
-            <div class="col-md-3 mb-2">
-              <label class="form-label">最低涨幅 (%)</label>
-              <input name="scan_min_change_pct" type="number" step="0.5" class="form-control" min="0.5" max="100"
+            <div class="col-md-3">
+              <label class="form-label small">最低涨幅 (%)</label>
+              <input name="scan_min_change_pct" type="number" step="0.5" class="form-control"
+                     min="0" max="100"
                      value="{{ strategy.scan_min_change_pct if not is_new and strategy.scan_min_change_pct else 3.0 }}">
             </div>
-            <div class="col-md-3 mb-2">
-              <label class="form-label">最低24h成交额(USDT)</label>
+            <div class="col-md-3">
+              <label class="form-label small">最低 24h 成交额 (USDT)</label>
               <input name="scan_min_volume_usdt" type="number" step="10000" class="form-control" min="0"
                      value="{{ strategy.scan_min_volume_usdt if not is_new and strategy.scan_min_volume_usdt else 500000 }}">
             </div>
-            <div class="col-md-3 mb-2">
-              <label class="form-label">额外排除币种</label>
+            <div class="col-md-3">
+              <label class="form-label small">额外排除币种</label>
               <input id="scanExcludeInput" class="form-control" placeholder="如 DOGE-USDT-SWAP"
                      onkeydown="if(event.key==='Enter'){event.preventDefault();addExclude()}">
             </div>
           </div>
-          <div id="excludeTags" class="mb-2">
+          <div id="excludeTags" class="mt-2">
             {% if not is_new and strategy.scan_exclude_symbols %}
               {% for sym in strategy.scan_exclude_symbols %}
               <span class="badge bg-warning text-dark me-1 mb-1" style="font-size:0.85rem">
                 {{ sym }}
-                <button type="button" class="btn-close ms-1" style="font-size:0.55rem" onclick="removeExclude(this)"></button>
+                <button type="button" class="btn-close ms-1" style="font-size:0.55rem"
+                        onclick="removeExclude(this)"></button>
               </span>
               {% endfor %}
             {% endif %}
           </div>
-          <button type="button" class="btn btn-outline-warning btn-sm" onclick="testScan()">
+          <button type="button" class="btn btn-outline-warning btn-sm mt-2" onclick="testScan(event)">
             <i class="bi bi-search"></i> 测试扫描涨幅榜
           </button>
           <div id="scanResult" class="mt-2" style="display:none"></div>
@@ -164,12 +216,12 @@
 
       <!-- 风险参数 -->
       <h6 class="border-bottom pb-2 mb-3"><i class="bi bi-shield-check"></i> 风险参数</h6>
-      <div class="row mb-3">
+      <div class="row g-3 mb-3">
         <div class="col-md-4">
           <label class="form-label">开仓名义金额 (USDT)</label>
           <input name="position_usdt" type="number" step="1" class="form-control" min="1"
                  value="{{ strategy.position_usdt if not is_new else 100 }}">
-          <div class="form-text">每次开仓按该名义金额下单，预估保证金 = 名义金额 ÷ 杠杆</div>
+          <div class="form-text">预估保证金 = 名义金额 ÷ 杠杆</div>
         </div>
         <div class="col-md-4">
           <label class="form-label">杠杆倍数</label>
@@ -178,44 +230,86 @@
         </div>
         <div class="col-md-4">
           <label class="form-label">止盈 / 止损</label>
-          <div class="form-control d-flex align-items-center gap-2" style="background:transparent;cursor:default">
+          <div class="form-control d-flex align-items-center gap-2 readonly-box">
             <i class="bi bi-robot text-info"></i>
-            <span class="text-info fw-semibold">AI 动态决策</span>
+            <span class="text-info fw-semibold">AI / 规则动态决策</span>
           </div>
-          <div class="form-text">AI 在给出开仓信号时同步返回止盈止损价格</div>
+          <div class="form-text">开仓时同步提交 OCO 止盈止损单</div>
+        </div>
+
+        <div class="col-md-3">
+          <label class="form-label">最低置信度</label>
+          <input name="min_confidence" type="number" class="form-control" min="0" max="100"
+                 value="{{ strategy.min_confidence if not is_new else 0 }}">
+          <div class="form-text">0 = 不限制</div>
+        </div>
+        <div class="col-md-3">
+          <label class="form-label">最大同时持仓</label>
+          <input name="max_open_positions" type="number" class="form-control" min="0"
+                 value="{{ strategy.max_open_positions if not is_new else 0 }}">
+          <div class="form-text">0 = 不限制</div>
+        </div>
+        <div class="col-md-3">
+          <label class="form-label">冷却时间 (分钟)</label>
+          <input name="cooldown_minutes" type="number" class="form-control" min="0"
+                 value="{{ strategy.cooldown_minutes if not is_new else 0 }}">
+          <div class="form-text">同一币种两次开仓的最小间隔</div>
+        </div>
+        <div class="col-md-3">
+          <label class="form-label">日亏损上限 (%)</label>
+          <input name="daily_loss_limit_pct" type="number" step="0.1" class="form-control" min="0" max="100"
+                 value="{{ strategy.daily_loss_limit_pct if not is_new else 0 }}">
+          <div class="form-text">触发后当日停止开仓</div>
+        </div>
+        <div class="col-md-3">
+          <label class="form-label">最低盈亏比</label>
+          <input name="min_rr_ratio" type="number" step="0.1" class="form-control" min="0"
+                 value="{{ strategy.min_rr_ratio if not is_new else 0 }}">
+          <div class="form-text">|TP-SL| 与入场距离的比值下限，0 = 不校验</div>
         </div>
       </div>
 
       <!-- 提示词 -->
       <div id="promptSection">
-      <h6 class="border-bottom pb-2 mb-3">
-        <i class="bi bi-chat-text"></i> 提示词模板
-        <button type="button" class="btn btn-outline-info btn-sm ms-2" onclick="loadDefaultPrompt()">加载默认模板</button>
-        <button type="button" class="btn btn-outline-success btn-sm ms-1" onclick="showTemplateSelector()">从模板库选择</button>
-        <a href="/prompt-templates" target="_blank" class="btn btn-outline-secondary btn-sm ms-1"><i class="bi bi-box-arrow-up-right"></i> 管理模板</a>
-      </h6>
-      <div class="mb-2">
-        <small class="text-muted">
-          可用变量:
-          <code>{symbol}</code> <code>{klines}</code> <code>{current_price}</code>
-          <code>{bb_upper}</code> <code>{bb_middle}</code> <code>{bb_lower}</code>
-          <code>{rsi}</code> <code>{macd}</code> <code>{macd_signal}</code> <code>{macd_histogram}</code>
-          <code>{avg_volume}</code> <code>{last_volume}</code>
-          <code>{equity}</code> <code>{available_balance}</code> <code>{position_info}</code>
-          <code>{indicators}</code> <code>{position_notional_usdt}</code>
-        </small>
+        <h6 class="border-bottom pb-2 mb-3">
+          <i class="bi bi-chat-text"></i> 提示词正文（Markdown）
+          <button type="button" class="btn btn-outline-info btn-sm ms-2" onclick="loadDefaultPrompt()"
+                  title="把下方正文恢复成系统内置的默认提示词">
+            载入默认提示词
+          </button>
+          <button type="button" class="btn btn-outline-success btn-sm ms-1" onclick="showTemplateSelector()">
+            从策略文档选择
+          </button>
+        </h6>
+        <p class="text-muted small mb-2">
+          这段正文就是本策略的提示词，随文档一起保存在
+          <code>strategies/&lt;slug&gt;.md</code> 里。
+          任意一篇策略文档都可以当模板用：「从策略文档选择」会<strong>复制</strong>它的正文到当前策略，
+          之后两者各自独立演化。
+        </p>
+        <div class="mb-2">
+          <small class="text-muted">
+            可用变量：
+            <code>{symbol}</code> <code>{klines}</code> <code>{current_price}</code>
+            <code>{bb_upper}</code> <code>{bb_middle}</code> <code>{bb_lower}</code>
+            <code>{bb_position}</code> <code>{rsi}</code> <code>{macd}</code>
+            <code>{macd_signal}</code> <code>{macd_histogram}</code>
+            <code>{volume_ratio}</code> <code>{equity}</code> <code>{position_info}</code>
+            <code>{position_notional_usdt}</code>
+          </small>
+        </div>
+        <div class="mb-3">
+          <textarea name="prompt_template" id="promptTemplate" class="form-control" rows="14"
+                    style="font-family:var(--font-mono,monospace);font-size:0.85rem"
+                    required>{{ strategy.prompt_template if not is_new else default_prompt }}</textarea>
+        </div>
       </div>
-      <div class="mb-3">
-        <textarea name="prompt_template" id="promptTemplate" class="form-control" rows="12"
-                  style="font-family:monospace;font-size:0.85rem" required>{{ strategy.prompt_template if not is_new else default_prompt }}</textarea>
-      </div>
-      </div><!-- /promptSection -->
 
       <div class="d-flex gap-2">
         <button type="submit" class="btn btn-primary" id="saveBtn">
           {{ '创建策略' if is_new else '保存修改' }}
         </button>
-        <a href="/strategies" class="btn btn-outline-secondary">取消</a>
+        <a href="{{ back_url }}" class="btn btn-outline-secondary">取消</a>
       </div>
     </form>
   </div>
@@ -223,35 +317,52 @@
 {% endblock %}
 
 {% block scripts %}
-<!-- 模板选择弹窗 -->
 <div class="modal fade" id="tplSelectModal" tabindex="-1">
   <div class="modal-dialog modal-lg">
     <div class="modal-content">
       <div class="modal-header">
-        <h5 class="modal-title">选择策略模板</h5>
+        <h5 class="modal-title">从策略文档选择（复制提示词正文）</h5>
         <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
       </div>
       <div class="modal-body" id="tplSelectBody" style="max-height:60vh;overflow-y:auto">
-        <p class="text-muted text-center">加载中...</p>
+        <div class="form-check form-switch mb-3" id="tplApplyParamsWrap">
+          <input type="checkbox" class="form-check-input" id="tplApplyParams" checked>
+          <label class="form-check-label small" for="tplApplyParams">
+            同时套用该文档的间隔 / 周期 / 仓位 / 风控 / 交易对参数
+          </label>
+        </div>
+        <div id="tplSelectList">
+          <p class="text-muted text-center">加载中…</p>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <small class="text-muted me-auto">
+          文档来源：<code>strategies/</code> 目录下的全部策略文档
+        </small>
+        <button class="btn btn-sm btn-outline-secondary" data-bs-dismiss="modal">取消</button>
       </div>
     </div>
   </div>
 </div>
 <script>
+{% set back_url = '/demo/strategies' if is_demo else '/strategies' %}
 const isNew = {{ 'true' if is_new else 'false' }};
 const strategyId = {{ strategy.id if not is_new else 'null' }};
+const IS_DEMO = {{ 'true' if is_demo else 'false' }};
+const BACK_URL = {{ back_url|tojson }};
+const DEFAULT_ACCOUNT = {{ (strategy.account if not is_new else account)|tojson }};
+const CURRENT_SLUG = {{ (strategy.slug if not is_new else '')|tojson }};
 
 function getSymbols() {
-  const tags = document.querySelectorAll('#symbolTags .badge');
-  return Array.from(tags).map(t => t.textContent.trim());
+  return Array.from(document.querySelectorAll('#symbolTags .badge'))
+    .map(t => t.firstChild.textContent.trim());
 }
 
 function addSymbol() {
   const input = document.getElementById('newSymbol');
   const val = input.value.trim().toUpperCase();
   if (!val) return;
-  const existing = getSymbols();
-  if (existing.includes(val)) { input.value = ''; return; }
+  if (getSymbols().includes(val)) { input.value = ''; return; }
   const span = document.createElement('span');
   span.className = 'badge bg-info me-1 mb-1';
   span.style.fontSize = '0.9rem';
@@ -263,35 +374,26 @@ function addSymbol() {
 
 function removeSymbol(btn) {
   btn.parentElement.remove();
-  if (getSymbols().length === 0) document.getElementById('symbolEmpty').style.display = '';
-}
-
-// ─── 涨幅榜扫描配置 ───
-function toggleScanConfig() {
-  const panel = document.getElementById('scanConfigPanel');
-  panel.style.display = document.getElementById('scanEnabled').checked ? '' : 'none';
-}
-
-// ─── 初始化 AI 模式显示 ───
-document.addEventListener('DOMContentLoaded', function() {
-  if (!document.getElementById('useAiSwitch').checked) {
-    document.getElementById('aiConfigSection').style.display = 'none';
-    document.getElementById('promptSection').style.display = 'none';
-    document.getElementById('promptTemplate').removeAttribute('required');
+  if (getSymbols().length === 0) {
+    document.getElementById('symbolEmpty').style.display = '';
   }
-});
+}
+
+function toggleScanConfig() {
+  document.getElementById('scanConfigPanel').style.display =
+    document.getElementById('scanEnabled').checked ? '' : 'none';
+}
 
 function getExcludeSymbols() {
-  const tags = document.querySelectorAll('#excludeTags .badge');
-  return Array.from(tags).map(t => t.textContent.trim());
+  return Array.from(document.querySelectorAll('#excludeTags .badge'))
+    .map(t => t.firstChild.textContent.trim());
 }
 
 function addExclude() {
   const input = document.getElementById('scanExcludeInput');
   const val = input.value.trim().toUpperCase();
   if (!val) return;
-  const existing = getExcludeSymbols();
-  if (existing.includes(val)) { input.value = ''; return; }
+  if (getExcludeSymbols().includes(val)) { input.value = ''; return; }
   const span = document.createElement('span');
   span.className = 'badge bg-warning text-dark me-1 mb-1';
   span.style.fontSize = '0.85rem';
@@ -304,32 +406,51 @@ function removeExclude(btn) {
   btn.parentElement.remove();
 }
 
-async function testScan() {
-  const btn = event.target.closest('button');
+function paintMode() {
+  const isAi = document.getElementById('useAiSwitch').checked;
+  document.getElementById('aiConfigSection').style.display = isAi ? '' : 'none';
+  document.getElementById('promptSection').style.display = isAi ? '' : 'none';
+  const ta = document.getElementById('promptTemplate');
+  if (isAi) ta.setAttribute('required', 'required');
+  else ta.removeAttribute('required');
+
+  document.getElementById('modeAlert').classList.toggle('mode-alert-rules', !isAi);
+  document.getElementById('modeLabelText').innerHTML = isAi
+    ? '<i class="bi bi-robot text-success"></i> <strong class="text-success">AI 智能模式</strong><span class="text-muted ms-2">— 每轮调用 AI 进行交易决策</span>'
+    : '<i class="bi bi-lightning-fill text-info"></i> <strong class="text-info">纯规则模式</strong><span class="text-muted ms-2">— 不调用 AI，基于布林带位置 + RSI 网格决策</span>';
+}
+
+function toggleAiMode() { paintMode(); }
+
+async function testScan(ev) {
+  const btn = ev.target.closest('button');
   const resultDiv = document.getElementById('scanResult');
   setLoading(btn, true);
   resultDiv.style.display = 'none';
   try {
     const data = await api('POST', '/strategies/scan-gainers', {
+      exchange: document.querySelector('[name=exchange]')?.value || 'okx',
       top_n: parseInt(document.querySelector('[name=scan_top_n]').value) || 5,
-      min_change_pct: parseFloat(document.querySelector('[name=scan_min_change_pct]').value) || 3.0,
-      min_volume_usdt: parseFloat(document.querySelector('[name=scan_min_volume_usdt]').value) || 500000,
+      min_change_pct: parseFloat(document.querySelector('[name=scan_min_change_pct]').value) || 0,
+      min_volume_usdt: parseFloat(document.querySelector('[name=scan_min_volume_usdt]').value) || 0,
       exclude_symbols: getExcludeSymbols(),
     });
     resultDiv.style.display = '';
-    if (data.length === 0) {
-      resultDiv.innerHTML = '<div class="alert alert-warning py-2">未找到符合条件的涨幅币种</div>';
-    } else {
-      let html = '<table class="table table-sm table-bordered mb-0"><thead><tr><th>交易对</th><th>价格</th><th>涨幅</th><th>24h成交额(USDT)</th></tr></thead><tbody>';
-      data.forEach(g => {
-        html += `<tr><td>${escapeHtml(g.symbol)}</td><td>${g.price}</td><td class="text-danger fw-bold">+${g.change_pct_1h}%</td><td>${Number(g.volume_24h).toLocaleString()}</td></tr>`;
-      });
-      html += '</tbody></table>';
-      resultDiv.innerHTML = html;
+    if (!data.length) {
+      resultDiv.innerHTML = '<div class="alert alert-warning py-2 mb-0">未找到符合条件的涨幅币种</div>';
+      return;
     }
+    let html = '<table class="table table-sm table-bordered mb-0"><thead><tr>'
+      + '<th>交易对</th><th>价格</th><th>涨幅</th><th>24h 成交额</th></tr></thead><tbody>';
+    data.forEach(g => {
+      html += `<tr><td>${escapeHtml(g.symbol)}</td><td>${g.price}</td>`
+        + `<td class="text-danger fw-bold">+${g.change_pct_1h}%</td>`
+        + `<td>${Number(g.volume_24h).toLocaleString()}</td></tr>`;
+    });
+    resultDiv.innerHTML = html + '</tbody></table>';
   } catch (e) {
     resultDiv.style.display = '';
-    resultDiv.innerHTML = `<div class="alert alert-danger py-2">扫描失败: ${escapeHtml(e.message)}</div>`;
+    resultDiv.innerHTML = `<div class="alert alert-danger py-2 mb-0">扫描失败：${escapeHtml(e.message)}</div>`;
   } finally {
     setLoading(btn, false);
   }
@@ -339,43 +460,21 @@ async function loadDefaultPrompt() {
   try {
     const data = await api('GET', '/strategies/default-prompt');
     document.getElementById('promptTemplate').value = data.prompt_template;
-  } catch (e) { showToast('加载失败', 'error'); }
-}
-
-function toggleAiMode() {
-  const isAi = document.getElementById('useAiSwitch').checked;
-  const aiSection = document.getElementById('aiConfigSection');
-  const promptSection = document.getElementById('promptSection');
-  const modeAlert = document.getElementById('modeAlert');
-  const modeLabelText = document.getElementById('modeLabelText');
-  const promptTextarea = document.getElementById('promptTemplate');
-
-  if (isAi) {
-    aiSection.style.display = '';
-    promptSection.style.display = '';
-    promptTextarea.setAttribute('required', 'required');
-    modeAlert.style.background = '#1a3a2a';
-    modeAlert.style.border = '1px solid #198754';
-    modeLabelText.innerHTML = '<i class="bi bi-robot text-success"></i> <strong class="text-success">AI 智能模式</strong><span class="text-muted ms-2">— 每轮调用 AI 进行交易决策</span>';
-  } else {
-    aiSection.style.display = 'none';
-    promptSection.style.display = 'none';
-    promptTextarea.removeAttribute('required');
-    modeAlert.style.background = '#0d3349';
-    modeAlert.style.border = '1px solid #0dcaf0';
-    modeLabelText.innerHTML = '<i class="bi bi-lightning-fill text-info"></i> <strong class="text-info">纯规则模式</strong><span class="text-muted ms-2">— 不调用 AI，基于布林带位置 + RSI 自动网格式决策</span>';
+  } catch (e) {
+    showToast('加载失败', 'error');
   }
 }
 
 async function saveStrategy(e) {
   e.preventDefault();
-  const form = document.getElementById('strategyForm');
-  const fd = new FormData(form);
+  const fd = new FormData(document.getElementById('strategyForm'));
   const btn = document.getElementById('saveBtn');
 
   const payload = {
     name: fd.get('name'),
     enabled: !!fd.get('enabled'),
+    account: fd.get('account'),
+    exchange: fd.get('exchange') || 'okx',
     ai_provider: fd.get('ai_provider'),
     ai_api_key: fd.get('ai_api_key'),
     ai_base_url: fd.get('ai_base_url'),
@@ -383,12 +482,18 @@ async function saveStrategy(e) {
     prompt_template: fd.get('prompt_template'),
     symbols: getSymbols(),
     interval_minutes: parseInt(fd.get('interval_minutes')) || 15,
+    timeframe: fd.get('timeframe'),
     position_usdt: parseFloat(fd.get('position_usdt')) || 100,
     leverage: parseInt(fd.get('leverage')) || 3,
+    min_confidence: parseInt(fd.get('min_confidence')) || 0,
+    max_open_positions: parseInt(fd.get('max_open_positions')) || 0,
+    cooldown_minutes: parseInt(fd.get('cooldown_minutes')) || 0,
+    daily_loss_limit_pct: parseFloat(fd.get('daily_loss_limit_pct')) || 0,
+    min_rr_ratio: parseFloat(fd.get('min_rr_ratio')) || 0,
     scan_enabled: document.getElementById('scanEnabled').checked,
     scan_top_n: parseInt(fd.get('scan_top_n')) || 5,
-    scan_min_change_pct: parseFloat(fd.get('scan_min_change_pct')) || 3.0,
-    scan_min_volume_usdt: parseFloat(fd.get('scan_min_volume_usdt')) || 500000,
+    scan_min_change_pct: parseFloat(fd.get('scan_min_change_pct')) || 0,
+    scan_min_volume_usdt: parseFloat(fd.get('scan_min_volume_usdt')) || 0,
     scan_exclude_symbols: getExcludeSymbols(),
     use_ai: document.getElementById('useAiSwitch').checked,
   };
@@ -396,64 +501,177 @@ async function saveStrategy(e) {
 
   setLoading(btn, true);
   try {
+    let saved;
     if (isNew) {
-      await api('POST', '/strategies', payload);
+      payload.slug = '';
+      saved = await api('POST', '/strategies', payload);
     } else {
-      await api('PUT', `/strategies/${strategyId}`, payload);
+      saved = await api('PUT', `/strategies/${strategyId}`, payload);
     }
     showToast(isNew ? '策略已创建' : '修改已保存');
-    setTimeout(() => location.href = '/strategies', 600);
-  } catch (e) {
-    showToast('保存失败: ' + e.message, 'error');
+    // A strategy may have been moved to the other account: follow it there.
+    const dest = saved && saved.account === 'live' ? '/strategies' : '/demo/strategies';
+    setTimeout(() => { location.href = dest; }, 600);
+  } catch (err) {
+    showToast('保存失败：' + err.message, 'error');
     setLoading(btn, false);
   }
   return false;
 }
 
-// ─── 从模板库选择 ───
 let tplSelectModal;
+let tplDocs = [];
+
+// Symbols / scan exclusions live as tag badges; templates must write into the
+// real DOM because saveStrategy() reads the form, not the template object.
+function setSymbols(list) {
+  const box = document.getElementById('symbolTags');
+  box.innerHTML = '';
+  (list || []).forEach(sym => {
+    const span = document.createElement('span');
+    span.className = 'badge bg-info me-1 mb-1';
+    span.style.fontSize = '0.9rem';
+    span.innerHTML = `${escapeHtml(sym)} <button type="button" class="btn-close btn-close-white ms-1"`
+      + ` style="font-size:0.6rem" onclick="removeSymbol(this)"></button>`;
+    box.appendChild(span);
+  });
+  document.getElementById('symbolEmpty').style.display = box.children.length ? 'none' : '';
+}
+
+function setExcludeSymbols(list) {
+  const box = document.getElementById('excludeTags');
+  box.innerHTML = '';
+  (list || []).forEach(sym => {
+    const span = document.createElement('span');
+    span.className = 'badge bg-warning text-dark me-1 mb-1';
+    span.style.fontSize = '0.85rem';
+    span.innerHTML = `${escapeHtml(sym)} <button type="button" class="btn-close ms-1"`
+      + ` style="font-size:0.55rem" onclick="removeExclude(this)"></button>`;
+    box.appendChild(span);
+  });
+}
+
+function setFormValue(name, value) {
+  const el = document.querySelector(`#strategyForm [name="${name}"]`);
+  if (!el || value === undefined || value === null) return;
+  el.value = value;
+}
+
 async function showTemplateSelector() {
-  if (!tplSelectModal) tplSelectModal = new bootstrap.Modal(document.getElementById('tplSelectModal'));
-  const body = document.getElementById('tplSelectBody');
-  body.innerHTML = '<p class="text-muted text-center">加载中...</p>';
+  if (!tplSelectModal) {
+    tplSelectModal = new bootstrap.Modal(document.getElementById('tplSelectModal'));
+  }
+  const body = document.getElementById('tplSelectList');
+  body.innerHTML = '<p class="text-muted text-center">加载中…</p>';
   tplSelectModal.show();
   try {
-    const list = await api('GET', '/prompt-templates');
-    if (list.length === 0) {
-      body.innerHTML = '<p class="text-muted text-center">暂无模板，请先到<a href="/prompt-templates" target="_blank">模板管理</a>中创建</p>';
+    const docList = await api('GET', '/strategy-docs');
+    // Every strategy document doubles as a template; only the document being
+    // edited is excluded so it cannot copy itself over its own prompt.
+    const groups = [
+      { title: '策略文档库（复制正文与默认参数）', docs: docList.filter(d => d.slug !== CURRENT_SLUG) },
+    ].filter(g => g.docs.length);
+
+    tplDocs = [].concat(...groups.map(g => g.docs));
+    if (!tplDocs.length) {
+      body.innerHTML = '<p class="text-muted text-center">还没有可用的策略文档。<br>'
+        + '先在「策略文档」页新建一篇，之后即可在此选用。</p>';
       return;
     }
+
     body.innerHTML = '';
-    list.forEach(t => {
-      const preview = t.content.substring(0, 150).replace(/</g, '&lt;') + (t.content.length > 150 ? '...' : '');
-      const div = document.createElement('div');
-      div.className = 'card mb-2';
-      div.style.cursor = 'pointer';
-      div.innerHTML = `
-        <div class="card-body py-2">
-          <div class="d-flex justify-content-between align-items-center">
-            <strong>${escapeHtml(t.name)}${t.is_default ? ' <span class="badge bg-primary">默认</span>' : ''}</strong>
-            <button class="btn btn-sm btn-primary" onclick="applyTemplate(${t.id})">使用</button>
-          </div>
-          <small class="text-muted">${escapeHtml(t.description || '')}</small>
-          <pre class="mt-1 mb-0 text-muted" style="font-size:0.75rem;max-height:60px;overflow:hidden;white-space:pre-wrap">${preview}</pre>
-        </div>`;
-      body.appendChild(div);
+    let index = 0;
+    groups.forEach(g => {
+      const head = document.createElement('div');
+      head.className = 'text-muted small fw-semibold mb-2 mt-1';
+      head.textContent = g.title;
+      body.appendChild(head);
+      g.docs.forEach(d => body.appendChild(templateCard(d, index++)));
     });
   } catch (e) {
-    body.innerHTML = '<p class="text-danger text-center">加载失败: ' + escapeHtml(e.message) + '</p>';
+    body.innerHTML = '<p class="text-danger text-center">加载失败：' + escapeHtml(e.message) + '</p>';
   }
 }
 
-async function applyTemplate(id) {
-  try {
-    const tpl = await api('GET', `/prompt-templates/${id}`);
-    document.getElementById('promptTemplate').value = tpl.content;
-    tplSelectModal.hide();
-    showToast('已加载模板: ' + tpl.name);
-  } catch (e) {
-    showToast('加载失败', 'error');
+function templateCard(d, index) {
+  const preview = d.body.substring(0, 220) + (d.body.length > 220 ? '…' : '');
+  // A template with neither symbols nor scanning cannot be saved as-is:
+  // surface that before the operator copies it.
+  const needsSymbols = !d.symbols.length && !d.scan.enabled;
+  const div = document.createElement('div');
+  div.className = 'card mb-2';
+  div.innerHTML = `<div class="card-body py-2">
+      <div class="d-flex justify-content-between align-items-center gap-2">
+        <div>
+          <strong>${escapeHtml(d.name)}</strong>
+          <code class="ms-2 small">${escapeHtml(d.rel_path)}</code>
+          <span class="badge bg-secondary ms-1">${escapeHtml(d.engine.mode === 'rules' ? '纯规则' : 'AI')}</span>
+          ${needsSymbols ? '<span class="badge bg-warning text-dark ms-1">需补充交易对</span>' : ''}
+        </div>
+        <button class="btn btn-sm btn-primary text-nowrap" onclick="applyTemplate(${index})">使用此文档</button>
+      </div>
+      <small class="text-muted">${escapeHtml(d.description || '（无描述）')}</small>
+      <div class="mt-1 small text-muted">
+        间隔 ${d.schedule.interval_minutes} 分 · 周期 ${escapeHtml(d.schedule.timeframe)}
+        · 仓位 ${d.risk.position_usdt}U · 杠杆 ${d.risk.leverage}x
+        · 交易对 ${d.symbols.length ? d.symbols.length + ' 个' : (d.scan.enabled ? '涨幅榜扫描' : '未设置')}
+      </div>
+      <pre class="mt-1 mb-0 text-muted" style="font-size:0.75rem;max-height:64px;overflow:hidden;white-space:pre-wrap">${escapeHtml(preview)}</pre>
+    </div>`;
+  return div;
+}
+
+function applyTemplate(index) {
+  const d = tplDocs[index];
+  if (!d) return;
+
+  // Copy, never link: only the text lands in this strategy's own document.
+  document.getElementById('promptTemplate').value = d.body;
+
+  const applyParams = document.getElementById('tplApplyParams');
+  if (applyParams && applyParams.checked) {
+    setFormValue('interval_minutes', d.schedule.interval_minutes);
+    setFormValue('timeframe', (d.schedule.timeframe || '15m').toLowerCase());
+    setFormValue('position_usdt', d.risk.position_usdt);
+    setFormValue('leverage', d.risk.leverage);
+    setFormValue('min_confidence', d.risk.min_confidence);
+    setFormValue('max_open_positions', d.risk.max_open_positions);
+    setFormValue('cooldown_minutes', d.risk.cooldown_minutes);
+    setFormValue('daily_loss_limit_pct', d.risk.daily_loss_limit_pct);
+    setFormValue('min_rr_ratio', d.risk.min_rr_ratio);
+    // Keep symbols the operator already typed: only a template that carries
+    // its own list (or scans instead) may replace them.
+    if (d.symbols.length) {
+      setSymbols(d.symbols);
+    } else if (d.scan && d.scan.enabled) {
+      setSymbols([]);
+    }
+    if (d.scan && d.scan.enabled) {
+      setFormValue('scan_top_n', d.scan.top_n);
+      setFormValue('scan_min_change_pct', d.scan.min_change_pct);
+      setFormValue('scan_min_volume_usdt', d.scan.min_volume_usdt);
+      setExcludeSymbols(d.scan.exclude);
+    }
+    const scanEnabled = document.getElementById('scanEnabled');
+    if (scanEnabled) {
+      scanEnabled.checked = !!(d.scan && d.scan.enabled);
+      toggleScanConfig();
+    }
+    const useAi = document.getElementById('useAiSwitch');
+    if (useAi) {
+      useAi.checked = d.engine.mode !== 'rules';
+      paintMode();
+    }
+  }
+
+  tplSelectModal.hide();
+  if (!d.symbols.length && !(d.scan && d.scan.enabled)) {
+    showToast('已复制提示词，请补充交易对后再保存', 'warning');
+  } else {
+    showToast('已复制文档：' + d.name);
   }
 }
+
+document.addEventListener('DOMContentLoaded', paintMode);
 </script>
 {% endblock %}
