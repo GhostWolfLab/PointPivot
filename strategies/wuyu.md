@@ -1,6 +1,6 @@
 ---
 apiVersion: 1
-slug: md
+slug: wuyu
 name: wuyu
 version: 1
 enabled: false
