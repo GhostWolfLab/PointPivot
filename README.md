@@ -403,6 +403,21 @@ RSI(14): {rsi}
 - 交易所 API 密钥需开启**合约交易权限**；建议同时绑定 IP 白名单
 - OKX 模拟盘需在官网申请模拟盘账户并生成专用 API 密钥；Binance / Bybit 模拟盘使用对应测试网（沙盒）环境
 
+## 🙏 致谢
+
+特别感谢 [![@DmTomHL](https://img.shields.io/badge/GitHub-@zhangsan-181717?logo=github&logoColor=white)](https://github.com/DmTomHL) 和 [@lisi](https://github.com/lisi) 在测试与反馈中的帮助。
+
+<table>
+  <tr>
+    <td align="center">
+      <a href="https://github.com/J1angLl">
+        <img src="https://avatars.githubusercontent.com/u/82878038?v=4" width="80px" alt="J1angLl"/><br />
+        <sub><b>@J1angLl</b></sub>
+      </a>
+    </td>
+  </tr>
+</table>
+
 ## 联系
 
 wx：Langbro
