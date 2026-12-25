@@ -410,9 +410,9 @@ RSI(14): {rsi}
 <table>
   <tr>
     <td align="center">
-      <a href="https://github.com/J1angLl">
-        <img src="https://avatars.githubusercontent.com/u/82878038?v=4" width="80px" alt="J1angLl"/><br />
-        <sub><b>@J1angLl</b></sub>
+      <a href="https://github.com/DmTomHL">
+        <img src="https://avatars.githubusercontent.com/u/119683924?v=4" width="80px" alt="DmTomHL"/><br />
+        <sub><b>@DmTomHL</b></sub>
       </a>
     </td>
   </tr>
