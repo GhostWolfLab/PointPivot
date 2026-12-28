@@ -3,6 +3,7 @@
 import json
 import logging
 import random
+import time
 from datetime import datetime, timedelta
 
 from apscheduler.schedulers.background import BackgroundScheduler
@@ -34,6 +35,10 @@ AI_TPSL_APPENDIX = """
 
 # Enough history for MA/MACD convergence plus the display window.
 CANDLE_LIMIT = 200
+
+# After an entry fill, wait briefly and retry TP/SL setup before declaring the
+# position unprotected. Each delay is seconds between attempts (3 attempts).
+TPSL_RETRY_DELAYS = (0.5, 1.0)
 
 # Candles kept inside each log's market snapshot. The replay chart only needs a
 # readable window; storing all 200 per run would bloat the logs table.
@@ -1043,13 +1048,33 @@ def _execute_open(db, strategy: Strategy, doc: StrategyDoc, symbol: str, side: s
         return
 
     tpsl = {}
-    try:
-        tpsl = _as_dict(venues.place_tp_sl(
-            symbol, side, filled, tp_price, sl_price, account=account, exchange=exchange
-        ))
-    except ExchangeError as e:
+    tpsl_error = None
+    attempts = len(TPSL_RETRY_DELAYS) + 1
+    for attempt in range(attempts):
+        try:
+            candidate = _as_dict(venues.place_tp_sl(
+                symbol, side, filled, tp_price, sl_price, account=account, exchange=exchange
+            ))
+            if candidate.get("error"):
+                raise ExchangeError(str(candidate.get("error")))
+            if not (candidate.get("tp_order_id") and candidate.get("sl_order_id")):
+                raise ExchangeError(f"止盈止损订单号为空: {candidate}")
+            tpsl = candidate
+            break
+        except Exception as e:
+            tpsl_error = e
+            if attempt < len(TPSL_RETRY_DELAYS):
+                logger.warning(
+                    "TP/SL setup failed for %s %s (attempt %d/%d): %s; retrying",
+                    side, symbol, attempt + 1, attempts, e,
+                )
+                time.sleep(TPSL_RETRY_DELAYS[attempt])
+
+    if not tpsl:
         # The position exists but is unprotected: tell the user explicitly.
-        log.error_message = f"开仓成功但设置止盈止损失败，请手动处理: {e}"
+        log.error_message = (
+            f"开仓成功但设置止盈止损失败（已尝试 {attempts} 次），请手动处理: {tpsl_error}"
+        )
         db.add(Trade(
             strategy_id=strategy.id, symbol=symbol, side=side, action="open",
             account=account, exchange=exchange, price=current_price, quantity=filled,
@@ -1058,6 +1083,11 @@ def _execute_open(db, strategy: Strategy, doc: StrategyDoc, symbol: str, side: s
             fee=_fee_cost(order_dict), status="filled",
         ))
         db.commit()
+        _record_event(
+            db, "error", "trading",
+            f"开仓后设置止盈止损失败: {symbol} {side}",
+            f"已尝试 {attempts} 次，请手动处理或平仓。最后错误: {tpsl_error}",
+        )
         return
 
     db.add(Trade(

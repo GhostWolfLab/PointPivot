@@ -31,7 +31,63 @@ class CredentialsMissing(ExchangeError):
 
 def _is_pos_side_error(error: Exception) -> bool:
     message = str(error)
-    return "Parameter posSide error" in message or '"sCode":"51000"' in message
+    if "Parameter posSide error" in message or '"sCode":"51000"' in message:
+        return True
+    # ccxt wraps OKX errors differently across versions; keep the detection
+    # broad enough to trigger the net-mode fallback for posSide parameter errors.
+    lower = message.lower()
+    return "posside" in lower and ("51000" in message or "posside error" in lower)
+
+
+def _algo_error(resp) -> str:
+    """Return an error description for a failed OKX algo-order response."""
+    if not isinstance(resp, dict):
+        return "交易所返回空响应"
+    code = str(resp.get("code") or "")
+    msg = str(resp.get("msg") or "")
+    if code not in ("", "0"):
+        data = resp.get("data") or []
+        first = data[0] if data else {}
+        detail = ""
+        if isinstance(first, dict) and first:
+            detail = f" sCode={first.get('sCode', '')} sMsg={first.get('sMsg', '')}"
+        return f"code={code} msg={msg}{detail}".strip()
+    data = resp.get("data") or []
+    if not data:
+        return f"响应没有 data（msg={msg or '-'}）"
+    first = data[0] or {}
+    s_code = str(first.get("sCode") or "")
+    if s_code not in ("", "0"):
+        return f"sCode={s_code} sMsg={first.get('sMsg') or first}"
+    return ""
+
+
+def _tp_sl_payload(inst_id: str, close_side: str, size: float,
+                   tp_price: float, sl_price: float, *,
+                   pos_side: str | None = None, reduce_only: bool = False) -> dict:
+    """Build an OKX OCO algo payload for the matching position mode.
+
+    OKX requires posSide=long/short in long/short (hedge) mode; reduceOnly is
+    only valid for net mode (and is mandatory there). Sending reduceOnly in
+    long/short mode makes the OCO request fail, leaving the just-opened
+    position unprotected.
+    """
+    payload = {
+        "instId": inst_id,
+        "tdMode": "isolated",
+        "side": close_side,
+        "ordType": "oco",
+        "sz": str(size),
+        "tpTriggerPx": str(tp_price),
+        "tpOrdPx": "-1",
+        "slTriggerPx": str(sl_price),
+        "slOrdPx": "-1",
+    }
+    if pos_side:
+        payload["posSide"] = pos_side
+    if reduce_only:
+        payload["reduceOnly"] = True
+    return payload
 
 
 # ─────────────────────────── symbol helpers ───────────────────────────
@@ -635,46 +691,58 @@ def place_tp_sl(symbol: str, side: str, size: float,
     Using one OCO order (instead of two independent conditionals) means the
     exchange cancels the sibling automatically: a triggered TP can no longer
     leave a dangling stop-loss that later reopens the opposite side.
+
+    Position modes need different parameters:
+      * long/short (hedge): posSide=long/short, do NOT send reduceOnly;
+      * net mode: omit posSide and send reduceOnly=True.
+    We try long/short first (matching place_order), then fall back to net mode
+    when OKX rejects posSide. No reduceOnly is ever sent in long/short mode.
     """
     exchange = get_exchange(account)
     inst_id = normalize_symbol(symbol)
     close_side = "sell" if side == "long" else "buy"
     result = {"tp_order_id": "", "sl_order_id": "", "algo_id": "", "error": ""}
 
-    payload = {
-        "instId": inst_id,
-        "tdMode": "isolated",
-        "side": close_side,
-        "posSide": side,
-        "ordType": "oco",
-        "sz": str(size),
-        "tpTriggerPx": str(tp_price),
-        "tpOrdPx": "-1",
-        "slTriggerPx": str(sl_price),
-        "slOrdPx": "-1",
-        "reduceOnly": "true",
-    }
+    hedge_payload = _tp_sl_payload(
+        inst_id, close_side, size, tp_price, sl_price, pos_side=side
+    )
+    # Net fallback: both posSide omitted and reduceOnly=True.
+    net_payload = _tp_sl_payload(
+        inst_id, close_side, size, tp_price, sl_price, reduce_only=True
+    )
 
+    resp = None
     try:
-        resp = exchange.privatePostTradeOrderAlgo(payload)
+        resp = exchange.privatePostTradeOrderAlgo(hedge_payload)
     except Exception as e:
-        if _is_pos_side_error(e):
-            payload.pop("posSide", None)
-            try:
-                resp = exchange.privatePostTradeOrderAlgo(payload)
-            except Exception as e2:
-                raise ExchangeError(f"设置止盈止损失败 {symbol}: {e2}") from e2
-        else:
+        if not _is_pos_side_error(e):
             raise ExchangeError(f"设置止盈止损失败 {symbol}: {e}") from e
+        try:
+            resp = exchange.privatePostTradeOrderAlgo(net_payload)
+        except Exception as e2:
+            raise ExchangeError(f"设置止盈止损失败 {symbol} (net 模式回退): {e2}") from e2
+    else:
+        # Some ccxt/OKX combinations return the parameter error inside the JSON
+        # response instead of raising. Handle that path with the same fallback.
+        algo_err = _algo_error(resp)
+        if algo_err and _is_pos_side_error(ExchangeError(algo_err)):
+            try:
+                resp = exchange.privatePostTradeOrderAlgo(net_payload)
+            except Exception as e2:
+                raise ExchangeError(f"设置止盈止损失败 {symbol} (net 模式回退): {e2}") from e2
+
+    algo_err = _algo_error(resp)
+    if algo_err:
+        raise ExchangeError(f"设置止盈止损被拒绝 {symbol}: {algo_err}")
 
     data = (resp or {}).get("data") or []
     first = data[0] if data else {}
-    if first.get("sCode") not in (None, "", "0"):
-        raise ExchangeError(
-            f"设置止盈止损被拒绝 {symbol}: {first.get('sMsg') or first}"
-        )
+    algo_id = str(first.get("algoId") or "")
+    if not algo_id:
+        # A successful code/sCode without an algo id is not a usable protection
+        # order; treat it as failure so the engine records/retries it.
+        raise ExchangeError(f"设置止盈止损未返回 algoId {symbol}: {first or resp}")
 
-    algo_id = first.get("algoId", "")
     result["algo_id"] = algo_id
     result["tp_order_id"] = algo_id
     result["sl_order_id"] = algo_id
